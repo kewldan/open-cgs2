@@ -82,7 +82,7 @@ Flickable {
         }
         Row {
             spacing: Theme.gap
-            Reading { width: 200; name: "CO₂"; key: "co2"; value: 640; unit: "ppm" }
+            Reading { width: 200; name: "CO<sub>2</sub>"; key: "co2"; value: 640; unit: "ppm" }
             Reading { width: 200; name: "PM2.5"; key: "pm25"; value: 41; unit: "µg" }
             Reading { width: 200; name: "Noise"; value: null; unit: "dB" }
         }

@@ -13,3 +13,4 @@ ListRow 1.0 ListRow.qml
 PageDots 1.0 PageDots.qml
 StatusBar 1.0 StatusBar.qml
 Dialog 1.0 Dialog.qml
+PerfOverlay 1.0 PerfOverlay.qml

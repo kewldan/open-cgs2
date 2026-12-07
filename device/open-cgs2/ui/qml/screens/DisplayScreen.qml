@@ -69,7 +69,7 @@ Item {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 8
         spacing: Theme.gap
-        Button { kind: "tonal"; text: "Calibrate CO₂" }
+        Button { kind: "tonal"; text: "Calibrate CO<sub>2</sub>" }
         Button { kind: "danger"; text: "Restart"; onClicked: page.restart() }
     }
 }

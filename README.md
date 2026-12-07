@@ -28,10 +28,11 @@ next to it. `Theme` holds the colours, type, spacing and air-quality levels the 
 | `Toggle`, `Slider`, `Segmented` | An on/off switch, a value in a range, one choice of a few. |
 | `Chip` | A pill with a dot, for a state or a level. |
 | `Reading` | A reading on a card with its unit and a bar in its level's colour. |
-| `Ring`, `Sparkline` | A gauge and a trend line, drawn on a Canvas only when their values change. |
+| `Ring`, `Sparkline` | A gauge and a trend line, drawn as GPU geometry (QtQuick.Shapes) off the GUI thread. |
 | `ListRow` | A settings row: title, subtitle and whatever goes on the right. |
 | `StatusBar`, `PageDots` | The time, Wi-Fi and battery; the page being shown. |
 | `Dialog` | A question over a dimmed screen. |
+| `PerfOverlay` | The frame rate while something moves, the longest frame and slow frames, with the last 30 seconds as bars; it also logs them to `screen.log`. In the demo it starts shown when `/userdata/open-cgs2/perf` has anything in it, and a tap on the time switches it. |
 
 The kit avoids what the PX30's Mali-G31 draws slowly: no shaders, `layer.enabled`, blurs or
 shadows, and nothing animates while nothing changes.

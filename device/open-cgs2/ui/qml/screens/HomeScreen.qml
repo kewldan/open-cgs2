@@ -25,7 +25,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             role: "caption"
             tone: "muted"
-            text: "CO₂ · ppm"
+            text: "CO<sub>2</sub> · ppm"
         }
         Label {
             anchors.horizontalCenter: parent.horizontalCenter

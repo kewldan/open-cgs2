@@ -7,7 +7,7 @@ Item {
     property var history: ({})
     readonly property var spans: ["3 h", "24 h", "7 d"]
     readonly property var rows: [
-        { key: "co2", name: "CO₂", unit: "ppm", decimals: 0 },
+        { key: "co2", name: "CO<sub>2</sub>", unit: "ppm", decimals: 0 },
         { key: "temperature", name: "Temperature", unit: "°C", decimals: 1 },
         { key: "humidity", name: "Humidity", unit: "%", decimals: 0 },
         { key: "pm25", name: "PM2.5", unit: "µg/m³", decimals: 0 }

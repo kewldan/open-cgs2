@@ -47,12 +47,26 @@ Window {
         x.send();
     }
 
+    // The performance overlay starts shown when /userdata/open-cgs2/perf has anything in it; a tap
+    // on the time switches it.
+    function readPerfFlag() {
+        var x = new XMLHttpRequest();
+        x.onreadystatechange = function() {
+            if (x.readyState === XMLHttpRequest.DONE && x.responseText.trim() !== "")
+                perf.shown = true;
+        };
+        x.open("GET", "file:///userdata/open-cgs2/perf");
+        x.send();
+    }
+
     function drift() {
         var a = air;
         a.co2 = Math.round(Math.max(420, Math.min(1800, a.co2 + (Math.random() - 0.45) * 30)));
         a.temperature = Math.round((a.temperature + (Math.random() - 0.5) * 0.2) * 10) / 10;
         air = a;
     }
+
+    Component.onCompleted: readPerfFlag()
 
     Timer {
         interval: 2000
@@ -67,12 +81,27 @@ Window {
         }
     }
 
+    // Draws every digit once in each numeral size at start, almost transparent, so that their
+    // glyphs are made before they first appear in a swipe (up to 20 ms each on the device).
+    Column {
+        opacity: 0.01
+        Repeater {
+            model: [Theme.roles.display[0], Theme.roles.number[0], 56, 44]
+            Text { font.family: Theme.numbers; font.pixelSize: modelData; text: "0123456789.–%" }
+        }
+    }
+
     StatusBar {
         id: status
         width: parent.width
         now: root.now
         battery: air.battery
         charging: air.charging === true
+        MouseArea {
+            width: 160
+            height: parent.height
+            onClicked: perf.shown = !perf.shown
+        }
     }
     ListView {
         id: pages
@@ -101,6 +130,13 @@ Window {
         anchors.bottomMargin: 20
         count: pages.count
         current: pages.currentIndex
+    }
+    PerfOverlay {
+        id: perf
+        x: Theme.margin
+        anchors.bottom: dots.top
+        anchors.bottomMargin: 12
+        z: 10
     }
     Dialog {
         id: dialog
