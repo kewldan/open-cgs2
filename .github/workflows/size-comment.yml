@@ -1,0 +1,50 @@
+name: Binary size comment
+
+# Posts the report that size.yml made for a pull request as a single comment, updated on each
+# push. It runs from the default branch with write access and never checks out or runs the pull
+# request's code; the artifact is only data, and its pull request number is used only when that
+# pull request's head is the commit the report was built from.
+
+on:
+  workflow_run:
+    workflows: [Binary size]
+    types: [completed]
+
+permissions:
+  actions: read
+  pull-requests: write
+
+jobs:
+  comment:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: size-report
+          path: report
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          pr=$(head -c 16 report/pr | tr -d '[:space:]')
+          sha=$(head -c 64 report/sha | tr -d '[:space:]')
+          if ! [[ "$pr" =~ ^[0-9]+$ ]] || [ "$sha" != "$RUN_SHA" ]; then
+            echo "the artifact does not match this run"; exit 1
+          fi
+          if [ "$(gh pr view "$pr" -R "$REPO" --json headRefOid -q .headRefOid)" != "$RUN_SHA" ]; then
+            echo "pull request $pr has moved on since this build"; exit 0
+          fi
+          marker="<!-- binary-size -->"
+          { echo "$marker"; head -c 60000 report/report.md; } > body.md
+          id=$(gh api "repos/$REPO/issues/$pr/comments" --paginate \
+            -q ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@body.md > /dev/null
+          else
+            gh pr comment "$pr" -R "$REPO" --body-file body.md
+          fi

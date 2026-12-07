@@ -56,7 +56,8 @@ What that means for code:
   waiting for `sensord` and the screen to stay up. Keep start-up short: three boots in a row that
   are not healthy fall back to the stock firmware.
 - **The binaries should stay small.** `panel` is about 2 MB and `sensord` about 1.4 MB, release
-  builds with LTO; check that a new dependency is worth its size.
+  builds with LTO; check that a new dependency is worth its size. Each pull request gets a comment
+  with the device files' sizes against its base (`scripts/size-report.sh`).
 
 To see what a change costs on a device:
 

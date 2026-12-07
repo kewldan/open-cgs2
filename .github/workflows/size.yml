@@ -1,0 +1,66 @@
+name: Binary size
+
+# Builds the device files for this commit and for the one it changes (a pull request's base, or the
+# previous commit on a push) and reports their sizes and the difference in the job summary. For a
+# pull request the report is also saved as an artifact, which size-comment.yml posts: this
+# workflow runs the pull request's code, so it gets no write access.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  size:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl
+      - name: Tools
+        run: sudo apt-get update && sudo apt-get install -y clang llvm
+      - name: Build this commit
+        run: |
+          scripts/bundle.sh
+          mv dist "$RUNNER_TEMP/head"
+      - name: Build the base
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/base"
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "no base commit to compare with"
+            exit 0
+          fi
+          git worktree add "$RUNNER_TEMP/base-src" "$BASE"
+          cd "$RUNNER_TEMP/base-src"
+          if scripts/bundle.sh; then
+            cp -R dist/. "$RUNNER_TEMP/base/"
+          else
+            echo "the base does not build; reporting this commit's sizes alone"
+          fi
+      - name: Report
+        run: |
+          mkdir -p report
+          scripts/size-report.sh "$RUNNER_TEMP/base" "$RUNNER_TEMP/head" > report/report.md
+          cat report/report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Save for the comment
+        if: github.event_name == 'pull_request'
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          echo "$PR" > report/pr
+          echo "$SHA" > report/sha
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: size-report
+          path: report/
+          retention-days: 7
