@@ -1,12 +1,11 @@
 //! Screen power and brightness, as the stock app handled them. The level follows the room's light
-//! (sensord's reading) with the app's curve, smoothing and ramp, or stays at a level set on the
-//! Settings screen. On battery the screen goes off after 5 minutes without a touch (also set
-//! there), and plugging or unplugging the charger lights it. A screen lit at midnight goes off
-//! until 8 am. A short
-//! press of the power key switches it, or silences a ringing timer or alarm; holding the key for
-//! 1.5 s asks whether to power off.
-use crate::{log, Shared};
-use serde_json::{json, Value};
+//! (sensord's reading) with the app's curve, smoothing and ramp, or stays at the level in
+//! screen.json. On battery the screen goes off after 5 minutes without a touch (`idle` in
+//! screen.json), and plugging or unplugging the charger lights it. A screen lit at midnight goes
+//! off until 8 am. A short press of the power key switches the screen; holding it for 1.5 s lights
+//! a dark screen, or powers the device off.
+use crate::log;
+use serde_json::Value;
 use std::io::Read;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -21,7 +20,7 @@ const PREFS: &str = "/userdata/open-cgs2/screen.json";
 /// Marks a screen turned off at midnight, so that it comes back on when the night ends.
 const NIGHT_OFF: &str = "/run/open-cgs2/night-off";
 /// Minutes after local midnight when the night ends.
-pub const NIGHT_END: u32 = 8 * 60;
+const NIGHT_END: u32 = 8 * 60;
 const EV_KEY: u16 = 1;
 const KEY_POWER: u16 = 116;
 const EVENT_SIZE: usize = std::mem::size_of::<libc::timeval>() + 8;
@@ -33,17 +32,16 @@ const RAMP_STEP: i32 = 3;
 static ACTIVE: Mutex<Option<Instant>> = Mutex::new(None);
 /// The backlight level while on, ramping towards the one for the room's light.
 static LEVEL: AtomicU32 = AtomicU32::new(500);
-static PREFERENCES: Mutex<Option<Prefs>> = Mutex::new(None);
 
-/// What the Settings screen sets, kept in screen.json.
+/// What screen.json sets.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Prefs {
+struct Prefs {
     /// Follow the room's light; otherwise stay at `level`.
-    pub auto: bool,
+    auto: bool,
     /// Backlight level, 20..=1000.
-    pub level: u32,
+    level: u32,
     /// Minutes without a touch before the screen turns off on battery; None keeps it on.
-    pub idle: Option<u64>,
+    idle: Option<u64>,
 }
 
 impl Prefs {
@@ -58,43 +56,16 @@ impl Prefs {
         }
     }
 
-    pub fn json(&self) -> Value {
-        json!({"auto": self.auto, "level": self.level, "idle": self.idle.unwrap_or(0)})
-    }
-}
-
-pub fn prefs() -> Prefs {
-    *PREFERENCES.lock().unwrap().get_or_insert_with(|| {
+    fn load() -> Prefs {
         Prefs::from_json(&std::fs::read_to_string(PREFS).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default())
-    })
-}
-
-/// Takes the Settings screen's choices (`idle` 0 = never) and applies a fixed level at once.
-pub fn set_prefs(v: &Value) {
-    let p = Prefs::from_json(&json!({"auto": v["auto"], "level": v["level"], "idle": v["idle"].as_u64().unwrap_or(0)}));
-    *PREFERENCES.lock().unwrap() = Some(p);
-    if let Err(e) = std::fs::write(PREFS, p.json().to_string()) {
-        log(format!("{PREFS}: {e}"));
     }
-    if !p.auto {
-        LEVEL.store(p.level, Ordering::Relaxed);
-        if lit() == Some(true) {
-            write_backlight(p.level);
-        }
-    }
-}
-
-pub fn parse_time(s: &str) -> Option<u32> {
-    let (h, m) = s.split_once(':')?;
-    let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
-    (h < 24 && m < 60).then_some(h * 60 + m)
 }
 
 fn brightness() -> Option<u32> {
     std::fs::read_to_string(BACKLIGHT).ok()?.trim().parse().ok()
 }
 
-pub fn lit() -> Option<bool> {
+fn lit() -> Option<bool> {
     brightness().map(|b| b > 0)
 }
 
@@ -108,12 +79,8 @@ fn active() {
     *ACTIVE.lock().unwrap() = Some(Instant::now());
 }
 
-pub fn last_active() -> Option<Instant> {
-    *ACTIVE.lock().unwrap()
-}
-
 /// The app's backlight level (20..1000) for the averaged light in lux, piecewise linear.
-pub fn level_for(lux: i32) -> i32 {
+fn level_for(lux: i32) -> i32 {
     const SEGMENTS: [(i32, i32, i32, i32); 4] = [(4, 21, 50, 300), (51, 301, 300, 600), (301, 601, 900, 900), (901, 901, 1500, 1000)];
     if lux <= 3 {
         return 20;
@@ -153,36 +120,23 @@ impl LightFilter {
     }
 }
 
-pub fn set(shared: &Shared, on: bool, why: &str) {
+fn set(on: bool, why: &str) {
     active();
     if lit() == Some(on) {
         return;
     }
     log(format!("screen {} ({why})", if on { "on" } else { "off" }));
     write_backlight(if on { LEVEL.load(Ordering::Relaxed) } else { 0 });
-    shared.update(|s| {
-        s.screen = on;
-        s.power_menu &= on;
-    });
 }
 
-/// Powers off or reboots, as the app's power menu did; sensord saves its state on the way down.
-pub fn power(shared: &Shared, action: &str) -> bool {
-    let cmd: &[&str] = match action {
-        "reboot" => &["reboot"],
-        "off" if room().1 == Some(true) => &["reboot", "charge"],
-        "off" => &["poweroff"],
-        "cancel" => &[],
-        _ => return false,
-    };
-    shared.update(|s| s.power_menu = false);
-    if !cmd.is_empty() {
-        log(format!("power {action}"));
-        if let Err(e) = std::process::Command::new(cmd[0]).args(&cmd[1..]).spawn() {
-            log(format!("{}: {e}", cmd[0]));
-        }
+/// Powers off, as the app's power menu did: on the charger the device reboots into charging.
+/// sensord saves its state on the way down.
+fn power_off() {
+    let cmd: &[&str] = if room().1 == Some(true) { &["reboot", "charge"] } else { &["poweroff"] };
+    log("power off");
+    if let Err(e) = std::process::Command::new(cmd[0]).args(&cmd[1..]).spawn() {
+        log(format!("{}: {e}", cmd[0]));
     }
-    true
 }
 
 /// Calls `f` with each input event's type, code and value.
@@ -202,20 +156,20 @@ fn watch(path: &str, mut f: impl FnMut(u16, u16, i32)) {
     log(format!("{path}: reader stopped"));
 }
 
-/// Short presses switch the screen; a 1.5 s hold lights it, or opens the power menu if lit.
-fn watch_key(shared: Arc<Shared>) {
+/// Short presses switch the screen; a 1.5 s hold lights it, or powers off if lit.
+fn watch_key() {
     let down: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
     {
-        let (shared, down) = (shared.clone(), down.clone());
+        let down = down.clone();
         thread::spawn(move || loop {
             thread::sleep(Duration::from_millis(50));
             let held = down.lock().unwrap().is_some_and(|t| t.elapsed() >= LONG_PRESS);
             if held {
                 *down.lock().unwrap() = None;
                 if lit() == Some(true) {
-                    shared.update(|s| s.power_menu = true);
+                    power_off();
                 } else {
-                    set(&shared, true, "power key held");
+                    set(true, "power key held");
                 }
             }
         });
@@ -226,11 +180,9 @@ fn watch_key(shared: Arc<Shared>) {
         }
         match value {
             1 => *down.lock().unwrap() = Some(Instant::now()),
-            0 => {
-                if down.lock().unwrap().take().is_some() && !crate::clock::stop(&shared) {
-                    if let Some(l) = lit() {
-                        set(&shared, !l, "power key");
-                    }
+            0 if down.lock().unwrap().take().is_some() => {
+                if let Some(l) = lit() {
+                    set(!l, "power key");
                 }
             }
             _ => {}
@@ -238,20 +190,20 @@ fn watch_key(shared: Arc<Shared>) {
     });
 }
 
-/// Minutes after local midnight and the weekday, 0 = Sunday.
-pub fn local_time() -> Option<(u32, u32)> {
+/// Minutes after local midnight.
+fn local_minutes() -> Option<u32> {
     unsafe {
         let t = libc::time(std::ptr::null_mut());
         let mut tm: libc::tm = std::mem::zeroed();
         if libc::localtime_r(&t, &mut tm).is_null() {
             return None;
         }
-        Some((tm.tm_hour as u32 * 60 + tm.tm_min as u32, tm.tm_wday as u32))
+        Some(tm.tm_hour as u32 * 60 + tm.tm_min as u32)
     }
 }
 
 /// Whether minute `at` lies in (prev, now], across midnight. Larger steps are clock jumps.
-pub fn passed(prev: u32, now: u32, at: u32) -> bool {
+fn passed(prev: u32, now: u32, at: u32) -> bool {
     let step = (now + 1440 - prev) % 1440;
     let to = (at + 1440 - prev) % 1440;
     step <= 5 && to > 0 && to <= step
@@ -259,22 +211,20 @@ pub fn passed(prev: u32, now: u32, at: u32) -> bool {
 
 /// sensord's light reading and whether the battery is charging.
 fn room() -> (Option<i32>, Option<bool>) {
-    let v: serde_json::Value = std::fs::read_to_string(SENSORS).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let v: Value = std::fs::read_to_string(SENSORS).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     (v["illuminance"].as_i64().map(|l| l as i32), v["charging"].as_bool())
 }
 
-pub fn run(shared: Arc<Shared>) {
-    {
-        let shared = shared.clone();
-        thread::spawn(move || watch_key(shared));
-    }
+pub fn run() {
+    thread::spawn(watch_key);
     thread::spawn(|| watch(TOUCH, |_, _, _| active()));
     let uptime: f64 = std::fs::read_to_string("/proc/uptime").ok().and_then(|u| u.split_whitespace().next()?.parse().ok()).unwrap_or(0.0);
     if uptime < 180.0 {
-        set(&shared, true, "boot");
+        set(true, "boot");
     }
     active();
-    let mut prev = local_time().map(|(m, _)| m);
+    let prefs = Prefs::load();
+    let mut prev = local_minutes();
     let mut filter = LightFilter::default();
     let mut target: Option<i32> = None;
     let mut charging = None;
@@ -298,38 +248,31 @@ pub fn run(shared: Arc<Shared>) {
         }
         next += Duration::from_secs(1);
         let (light, plugged) = room();
-        let p = prefs();
         let current = LEVEL.load(Ordering::Relaxed) as i32;
-        if !p.auto {
-            target = (p.level as i32 != current).then_some(p.level as i32);
+        if !prefs.auto {
+            target = (prefs.level as i32 != current).then_some(prefs.level as i32);
         } else if let Some(lux) = light {
             let want = level_for(filter.update(lux, Instant::now()));
             target = ((want - current).abs() >= 10).then_some(want);
         }
         if plugged.is_some() && charging.is_some() && plugged != charging {
-            set(&shared, true, if plugged == Some(true) { "charger plugged in" } else { "charger unplugged" });
+            set(true, if plugged == Some(true) { "charger plugged in" } else { "charger unplugged" });
         }
         charging = plugged.or(charging);
-        if let Some(b) = brightness() {
-            if shared.read(|s| s.screen != (b > 0)) {
-                shared.update(|s| s.screen = b > 0);
-            }
-            let idle = ACTIVE.lock().unwrap().map_or(Duration::ZERO, |t| t.elapsed());
-            let ringing = shared.read(|s| s.clock.ringing() || s.call.open());
-            if b > 0 && charging == Some(false) && !ringing && p.idle.is_some_and(|m| idle >= Duration::from_secs(m * 60)) {
-                set(&shared, false, "idle on battery");
-            }
+        let idle = ACTIVE.lock().unwrap().map_or(Duration::ZERO, |t| t.elapsed());
+        if lit() == Some(true) && charging == Some(false) && prefs.idle.is_some_and(|m| idle >= Duration::from_secs(m * 60)) {
+            set(false, "idle on battery");
         }
-        let now = local_time().map(|(m, _)| m);
+        let now = local_minutes();
         if let (Some(p), Some(n)) = (prev, now) {
             if passed(p, n, 0) && lit() == Some(true) {
-                set(&shared, false, "night");
+                set(false, "night");
                 if let Err(e) = std::fs::write(NIGHT_OFF, "") {
                     log(format!("{NIGHT_OFF}: {e}"));
                 }
             }
             if passed(p, n, NIGHT_END) && std::fs::remove_file(NIGHT_OFF).is_ok() {
-                set(&shared, true, "night over");
+                set(true, "night over");
             }
         }
         prev = now;
@@ -339,6 +282,7 @@ pub fn run(shared: Arc<Shared>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn follows_the_apps_brightness_curve() {
@@ -348,5 +292,17 @@ mod tests {
         assert_eq!(f.update(50, t), 50);
         assert_eq!(f.update(1000, t + Duration::from_secs(1)), 50);
         assert_eq!(f.update(60, t + Duration::from_secs(2)), 55);
+    }
+
+    #[test]
+    fn reads_prefs_with_defaults() {
+        assert_eq!(Prefs::from_json(&json!({})), Prefs { auto: true, level: 500, idle: Some(5) });
+        assert_eq!(Prefs::from_json(&json!({"auto": false, "level": 5000, "idle": 0})), Prefs { auto: false, level: 1000, idle: None });
+    }
+
+    #[test]
+    fn notices_midnight_and_the_end_of_the_night() {
+        assert!(passed(1439, 0, 0) && passed(479, 480, NIGHT_END));
+        assert!(!passed(0, 1, 0) && !passed(100, 400, NIGHT_END));
     }
 }

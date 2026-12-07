@@ -7,13 +7,13 @@ Issues and pull requests are welcome. Keep pull requests small and about one thi
 | | |
 |---|---|
 | `sensord/` | The sensor daemon (Rust). |
-| `panel/` | The screen's backend (Rust). |
-| `device/open-cgs2/ui/` | The screen: `qml/` for the home page and shared items, `components/` for the rest. |
+| `panel/` | Screen power and brightness (Rust). |
+| `device/open-cgs2/ui/` | The screen (QML). |
 | `device/open-cgs2/*.sh`, `device/oem-start.sh` | Boot and supervision on the device. |
 | `adbd-auth/` | The key check preloaded into the firmware's adbd. |
 | `installer/` | `cgs2`, the installer. |
-| `emulator/` | The screen on a computer against made-up state. |
-| `docs/` | Installing, configuration, components and the hardware. |
+| `emulator/` | The screen on a computer. |
+| `docs/` | Installing, configuration and the hardware. |
 
 ## The hardware you are writing for
 
@@ -55,7 +55,7 @@ What that means for code:
 - **Boot to a healthy screen takes about 85 s** from power-on, a minute of it the supervisor
   waiting for `sensord` and the screen to stay up. Keep start-up short: three boots in a row that
   are not healthy fall back to the stock firmware.
-- **The binaries should stay small.** `panel` is about 2 MB and `sensord` about 1.4 MB, release
+- **The binaries should stay small.** `sensord` is about 1.4 MB and `panel` far less, release
   builds with LTO; check that a new dependency is worth its size. Each pull request gets a comment
   with the device files' sizes against its base (`scripts/size-report.sh`).
 
@@ -83,7 +83,7 @@ python -m unittest discover -s tests
 screen tests run anywhere. The screen tests need PyQt5. `scripts/bundle.sh` cross-builds the device
 programs (see [Installing](docs/install.md#building-from-source)).
 
-Try screen changes in the [emulator](docs/components.md#the-emulator) before a device, and on a
+Try screen changes in the emulator (`python emulator/emulator.py`) before a device, and on a
 device before a pull request when they touch hardware, boot or the installer; say in the pull
 request what you checked and where.
 

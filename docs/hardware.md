@@ -6,8 +6,7 @@ Wi-Fi, a microphone and a speaker. The stock app, `QingSnow2App`, measures, repo
 and draws the screen. In open-cgs2 mode three programs replace it:
 
 - `sensord` measures, corrects, logs and reports the readings.
-- `panel` is the screen's backend: Home Assistant, Assist, the intercom, the backlight, clock and
-  alarms, and the HTTP API the screen reads.
+- `panel` keeps the backlight and the power key.
 - `qmlscene -platform eglfs main.qml` draws the screen with the firmware's own Qt.
 
 `supervisor.sh` keeps them running, along with Wi-Fi and DHCP.
@@ -107,27 +106,8 @@ are written to the flash before they replace the old ones.
 
 ## Screen
 
-The panel serves the screen on `127.0.0.1:8099`: `GET /state?v=<version>` long-polls a JSON
-snapshot, and the rest are what the views ask for (`/forecast`, `/library`, `/history/<key>`,
-`/settings`, `/fetch?url=`) or send (`/press/<group>`, `/brightness/<group>/<1..255>`, `/assist`,
-`/music/<action>`, `/climate/<action>/<value>`, `/ha/call/<domain>/<service>`, `/calibration`,
-`/clock/…`, `/intercom/talk`, …).
-
-The panel owns the backlight (`/sys/class/backlight/backlight/brightness`). The level follows the
+`panel` owns the backlight (`/sys/class/backlight/backlight/brightness`). The level follows the
 light with the stock curve, on the mean of the last 10 readings. On battery the screen turns off
-after a few minutes without a touch (Settings); plugging or unplugging the charger lights it. A
-short press of the power key switches the screen; holding it opens the menu to power off, restart
-or open Settings. A screen still lit at midnight turns off until 8 am, and while the screen is dark a
-tap only wakes it.
-
-Assist records from the microphone with `arecord`, lets Home Assistant's voice activity detection
-end the request and streams the reply to the speaker with `gst-launch-1.0`. Timers and alarms run in
-the panel, so they ring with the screen dark; their sounds are the stock ringtones on the device.
-
-## Intercom
-
-Holding Talk streams the microphone to every other unit: mono 16-bit PCM at 16 kHz in 20 ms
-chunks over TCP port 8098, with automatic gain. Units sharing a household key announce themselves
-every 10 seconds by UDP broadcast on the same port, signed with HMAC-SHA256, and each stream starts
-with a signed header, so only units with the key are found and heard. A unit is half-duplex: its
-speaker stays quiet while it talks, and streams that arrive meanwhile play after release.
+after a few minutes without a touch; plugging or unplugging the charger lights it. A short press of
+the power key switches the screen; holding it for 1.5 s powers the device off. A screen still lit
+at midnight turns off until 8 am. [Configuration](configuration.md#screen) has the settings.

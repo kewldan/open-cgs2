@@ -31,9 +31,6 @@ Usage:
   cgs2 update HOST [--bundle DIR]  new device files, settings kept
   cgs2 config HOST [FILE]      change settings, or push FILE as config.json
   cgs2 logs HOST [NAME]        panel, sensord, screen, supervisor or boot (default panel)
-  cgs2 screenshot HOST FILE [VIEW]  save the screen as a PNG, or a view: a page (weather, ...),
-                               music, air, chart, clock or settings
-  cgs2 fonts HOST [DIR]        copy the device's fonts for the emulator (default emulator/fonts)
   cgs2 uninstall HOST [--purge]  restore the stock firmware; --purge also removes settings and history
 ";
 
@@ -66,19 +63,6 @@ impl Bundle {
         self.0.iter().find(|(p, _)| p == path).map(|(_, d)| d.as_slice())
     }
 
-    /// The components shipped, with their manifests.
-    pub fn components(&self) -> Vec<(String, Value)> {
-        let mut out: Vec<(String, Value)> = self
-            .0
-            .iter()
-            .filter_map(|(p, d)| {
-                let name = p.strip_prefix("open-cgs2/ui/components/")?.strip_suffix("/component.json")?;
-                Some((name.to_string(), serde_json::from_slice(d).ok()?))
-            })
-            .collect();
-        out.sort_by(|a, b| a.0.cmp(&b.0));
-        out
-    }
 }
 
 fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>)>) -> Result<(), String> {
@@ -336,33 +320,6 @@ pub fn logs(d: &mut Device, name: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn screenshot(d: &mut Device, file: &str, view: &str) -> Result<(), String> {
-    const SHOT: &str = "/tmp/open-cgs2-shot.png";
-    if !view.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
-        return Err(format!("no view named {view}"));
-    }
-    d.sh(&format!("rm -f {SHOT}; wget -qO /dev/null --post-data= 'http://127.0.0.1:8099/screenshot?view={view}'"))?;
-    for _ in 0..20 {
-        std::thread::sleep(std::time::Duration::from_millis(500));
-        if d.test(&format!("[ -s {SHOT} ]")) {
-            std::thread::sleep(std::time::Duration::from_millis(500));
-            return std::fs::write(file, d.pull(SHOT)?).map_err(|e| format!("{file}: {e}"));
-        }
-    }
-    Err("the screen saved no screenshot; is open-cgs2 running?".into())
-}
-
-/// The device's fonts are Qingping's, so the emulator takes them from a device instead of the repo.
-pub fn fonts(d: &mut Device, dir: &str) -> Result<(), String> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("{dir}: {e}"))?;
-    for path in d.sh("ls /usr/share/fonts/*.ttf")?.split_whitespace() {
-        let name = path.rsplit('/').next().unwrap_or(path);
-        std::fs::write(Path::new(dir).join(name), d.pull(path)?).map_err(|e| format!("{dir}/{name}: {e}"))?;
-        println!("{dir}/{name}");
-    }
-    Ok(())
-}
-
 pub fn push_config(d: &mut Device, config: &Value) -> Result<(), String> {
     d.push(serde_json::to_string_pretty(config).unwrap().as_bytes(), &format!("{STATE}/config.json"), 0o600)?;
     restart(d)
@@ -372,18 +329,9 @@ pub fn device_config(d: &mut Device) -> Value {
     d.sh(&format!("cat {STATE}/config.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}))
 }
 
-/// Reads a config.json and gives it the household key unless it has one or intercom is off.
 fn read_config(path: &str) -> Result<Value, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-    let mut c: Value = serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))?;
-    let intercom = &mut c["components"]["intercom"];
-    match intercom {
-        Value::Bool(false) => {}
-        Value::Object(o) if o.contains_key("key") || o.get("enabled") == Some(&json!(false)) => {}
-        Value::Object(o) => drop(o.insert("key".into(), json!(wizard::household_key()?))),
-        _ => *intercom = json!({"enabled": intercom.as_bool().map_or(json!("auto"), |b| json!(b)), "key": wizard::household_key()?}),
-    }
-    Ok(c)
+    serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))
 }
 
 fn run(args: &[String]) -> Result<(), String> {
@@ -413,13 +361,11 @@ fn run(args: &[String]) -> Result<(), String> {
             let mut d = Device::connect(&host()?)?;
             let config = match args.get(2) {
                 Some(path) => read_config(path)?,
-                None => wizard::config(&device_config(&mut d), &Bundle::load(None).map(|b| b.components()).unwrap_or_default())?,
+                None => wizard::config(&device_config(&mut d))?,
             };
             push_config(&mut d, &config)
         }
         Some("logs") => logs(&mut Device::connect(&host()?)?, args.get(2).map_or("panel", String::as_str)),
-        Some("screenshot") => screenshot(&mut Device::connect(&host()?)?, args.get(2).ok_or_else(|| HELP.to_string())?, args.get(3).map_or("", String::as_str)),
-        Some("fonts") => fonts(&mut Device::connect(&host()?)?, args.get(2).map_or("emulator/fonts", String::as_str)),
         Some("uninstall") => uninstall(&mut Device::connect(&host()?)?, flag("--purge")),
         Some(other) => Err(format!("unknown command {other}\n\n{HELP}")),
     }
@@ -448,7 +394,6 @@ mod tests {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../device");
         let b = Bundle::load(Some(dir.to_str().unwrap())).unwrap();
         assert!(b.get("oem-start.sh").is_some() && b.get("open-cgs2/boot.sh").is_some());
-        assert!(b.components().is_empty());
         assert_eq!(mode("open-cgs2/panel"), 0o755);
         assert_eq!(mode("open-cgs2/ui/qml/main.qml"), 0o644);
     }
