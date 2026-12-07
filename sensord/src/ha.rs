@@ -29,6 +29,8 @@ const SENSORS: [(&str, &str, &str, Option<&str>, Option<&str>); 8] = [
 struct Broker {
     host: String,
     port: u16,
+    tls: bool,
+    ca: Option<String>,
     username: String,
     password: String,
     interval: u64,
@@ -45,7 +47,9 @@ impl Broker {
         let s = |v: &Value| v.as_str().map(String::from);
         Some(Broker {
             host: s(&m["host"]).filter(|h| !h.is_empty())?,
-            port: m["port"].as_u64().unwrap_or(1883) as u16,
+            port: m["port"].as_u64().unwrap_or(if m["tls"] == true { 8883 } else { 1883 }) as u16,
+            tls: m["tls"] == true,
+            ca: s(&m["ca"]),
             username: s(&m["username"]).unwrap_or_default(),
             password: s(&m["password"]).unwrap_or_default(),
             interval: m["interval"].as_u64().unwrap_or(15).max(2),
@@ -106,6 +110,8 @@ fn session(b: &Broker, shared: &Shared) -> std::io::Result<()> {
         password: &b.password,
         will: (&status_topic, "offline"),
         keepalive: KEEPALIVE,
+        tls: b.tls,
+        ca: b.ca.as_deref(),
     })?;
     for (topic, config) in b.discovery() {
         c.publish(&topic, config.to_string().as_bytes(), true)?;

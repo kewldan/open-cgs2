@@ -174,7 +174,7 @@ pub fn snapshot(cfg: &Config, s: &State) -> Value {
         .map(|sp| json!({"id": sp.id, "name": sp.name, "state": speaker_state(s, m, sp)}))
         .collect();
     let e = a.map(|sp| control(m, sp)).unwrap_or_default();
-    let art = attr(s, e, "entity_picture").map(|p| format!("http://{}{p}", cfg.ha));
+    let art = attr(s, e, "entity_picture").map(|p| format!("{}{p}", cfg.ha_base()));
     let vol = a.and_then(|_| s.music.volume.map(|(v, _)| v).or_else(|| volume(s, e)));
     json!({
         "active": a.map(|sp| &sp.id),

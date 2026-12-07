@@ -6,8 +6,8 @@
 use crate::{log, STATE_DIR};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
-use std::net::TcpStream;
-use tungstenite::{Message, WebSocket};
+use crate::ha::Ws;
+use tungstenite::Message;
 
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -16,7 +16,7 @@ pub const FIRST_ID: u64 = 100;
 /// Areas with lights get a tile each, up to this many, next to All off.
 const LIGHT_GROUPS: usize = 5;
 
-fn request(ws: &mut WebSocket<TcpStream>, id: u64, kind: &str) -> Res<Value> {
+fn request(ws: &mut Ws, id: u64, kind: &str) -> Res<Value> {
     ws.send(Message::Text(json!({"id": id, "type": kind}).to_string()))?;
     loop {
         if let Message::Text(t) = ws.read()? {
@@ -28,7 +28,7 @@ fn request(ws: &mut WebSocket<TcpStream>, id: u64, kind: &str) -> Res<Value> {
     }
 }
 
-pub fn check(ws: &mut WebSocket<TcpStream>, cached: &Value) -> Res<()> {
+pub fn check(ws: &mut Ws, cached: &Value) -> Res<()> {
     let kinds = ["config/entity_registry/list", "config/device_registry/list", "config/area_registry/list", "get_states", "get_services", "assist_pipeline/pipeline/list", "get_config"];
     let mut results = Vec::new();
     for (i, kind) in kinds.iter().enumerate() {

@@ -1,7 +1,10 @@
-//! A minimal MQTT 3.1.1 client: QoS 0 publish, a retained last will, keepalive.
+//! A minimal MQTT 3.1.1 client: QoS 0 publish, a retained last will, keepalive, optional TLS.
 use std::io::{self, Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
+
+/// The largest packet taken from the broker; sensord subscribes to nothing, so anything bigger
+/// is a broken stream, not a message.
+const MAX_PACKET: usize = 64 << 10;
 
 pub struct Options<'a> {
     pub host: &'a str,
@@ -12,10 +15,13 @@ pub struct Options<'a> {
     /// Topic and payload the broker publishes, retained, when the connection drops.
     pub will: (&'a str, &'a str),
     pub keepalive: u16,
+    pub tls: bool,
+    /// A PEM file of the CA that signed the broker's certificate, when it has its own.
+    pub ca: Option<&'a str>,
 }
 
 pub struct Client {
-    stream: TcpStream,
+    stream: tls::Stream,
     buf: Vec<u8>,
     keepalive: Duration,
     last_sent: Instant,
@@ -42,11 +48,13 @@ fn packet(kind: u8, body: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The first complete packet in `buf`: its type byte, body and total length.
-fn split(buf: &[u8]) -> Option<(u8, &[u8], usize)> {
+/// The first complete packet in `buf`: its type byte, body and total length; `Ok(None)` while
+/// more bytes are needed, an error for a length field no broker sends.
+fn split(buf: &[u8]) -> io::Result<Option<(u8, &[u8], usize)>> {
+    let bad = |what: &str| io::Error::new(io::ErrorKind::InvalidData, format!("broker sent {what}"));
     let (mut len, mut shift, mut i) = (0usize, 0, 1);
     loop {
-        let b = *buf.get(i)?;
+        let Some(&b) = buf.get(i) else { return Ok(None) };
         len |= ((b & 127) as usize) << shift;
         i += 1;
         if b & 128 == 0 {
@@ -54,11 +62,14 @@ fn split(buf: &[u8]) -> Option<(u8, &[u8], usize)> {
         }
         shift += 7;
         if shift > 21 {
-            return None;
+            return Err(bad("a malformed length"));
         }
     }
+    if len > MAX_PACKET {
+        return Err(bad(&format!("a {len}-byte packet")));
+    }
     let end = i + len;
-    (buf.len() >= end).then(|| (buf[0], &buf[i..end], end))
+    Ok((buf.len() >= end).then(|| (buf[0], &buf[i..end], end)))
 }
 
 /// Topic and payload of a PUBLISH body.
@@ -72,10 +83,9 @@ fn publish_parts(kind: u8, body: &[u8]) -> Option<(String, Vec<u8>)> {
 
 impl Client {
     pub fn connect(o: &Options) -> io::Result<Client> {
-        let addr = (o.host, o.port).to_socket_addrs()?.next().ok_or_else(|| io::Error::other("no address"))?;
-        let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(10))?;
-        stream.set_read_timeout(Some(Duration::from_secs(1)))?;
-        stream.set_write_timeout(Some(Duration::from_secs(10)))?;
+        let addr = if o.host.contains(':') { format!("[{}]:{}", o.host, o.port) } else { format!("{}:{}", o.host, o.port) };
+        let stream = tls::connect(&addr, o.tls, o.ca, Duration::from_secs(10))?;
+        stream.tcp().set_read_timeout(Some(Duration::from_secs(1)))?;
         let mut flags = 0x02 | 0x04 | 0x20;
         if !o.username.is_empty() {
             flags |= 0x80;
@@ -126,7 +136,7 @@ impl Client {
 
     /// The next packet, waiting up to a second for data.
     fn next(&mut self) -> io::Result<Option<(u8, Vec<u8>)>> {
-        if let Some((kind, body, end)) = split(&self.buf) {
+        if let Some((kind, body, end)) = split(&self.buf)? {
             let p = (kind, body.to_vec());
             self.buf.drain(..end);
             return Ok(Some(p));
@@ -168,9 +178,16 @@ mod tests {
         body.extend_from_slice(&[b'x'; 300]);
         let p = packet(0x30, &body);
         assert_eq!(&p[1..3], &[0xbd, 0x02]);
-        let (kind, b, end) = split(&p).unwrap();
+        let (kind, b, end) = split(&p).unwrap().unwrap();
         assert_eq!(end, p.len());
         assert_eq!(publish_parts(kind, b), Some(("open-cgs2/state".into(), vec![b'x'; 300])));
-        assert!(split(&p[..p.len() - 1]).is_none());
+        assert!(split(&p[..p.len() - 1]).unwrap().is_none());
+    }
+
+    #[test]
+    fn refuses_malformed_and_huge_lengths() {
+        assert!(split(&[0x30, 0xff, 0xff, 0xff, 0xff, 0x01]).is_err());
+        assert!(split(&packet(0x30, &vec![0; MAX_PACKET + 1])[..8]).is_err());
+        assert!(split(&[0x30, 0x80]).unwrap().is_none());
     }
 }

@@ -7,7 +7,7 @@ use crate::{audio, doorbell, group_status, lights, log, Shared, State};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::io::ErrorKind;
-use std::net::{TcpStream, ToSocketAddrs};
+
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -30,7 +30,7 @@ pub enum Cmd {
     Announce(String),
 }
 
-type Ws = WebSocket<TcpStream>;
+pub type Ws = WebSocket<tls::Stream>;
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
 const LISTEN_MAX: Duration = Duration::from_secs(15);
@@ -188,16 +188,16 @@ impl Session {
         if cfg.token.is_empty() {
             return Err("no access token".into());
         }
-        let addr = cfg.ha.to_socket_addrs()?.next().ok_or("bad address")?;
-        let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5))?;
-        stream.set_nodelay(true)?;
-        stream.set_read_timeout(Some(Duration::from_secs(10)))?;
-        let (mut ws, _) = tungstenite::client(format!("ws://{}/api/websocket", cfg.ha), stream)?;
+        let stream = tls::connect(&cfg.ha, cfg.ha_tls, cfg.ha_ca.as_deref(), Duration::from_secs(5))?;
+        stream.tcp().set_nodelay(true)?;
+        stream.tcp().set_read_timeout(Some(Duration::from_secs(10)))?;
+        let scheme = if cfg.ha_tls { "wss" } else { "ws" };
+        let (mut ws, _) = tungstenite::client(format!("{scheme}://{}/api/websocket", cfg.ha), stream)?;
         expect(&mut ws, "auth_required")?;
         ws.send(Message::Text(json!({"type": "auth", "access_token": cfg.token}).to_string()))?;
         expect(&mut ws, "auth_ok")?;
         crate::detect::check(&mut ws, &cfg.detected)?;
-        ws.get_ref().set_read_timeout(Some(Duration::from_millis(20)))?;
+        ws.get_ref().tcp().set_read_timeout(Some(Duration::from_millis(20)))?;
         self.next_id = crate::detect::FIRST_ID;
         self.sub_id = self.send(&mut ws, json!({"type": "subscribe_entities", "entity_ids": cfg.entity_ids()}))?;
         self.subscribe_forecasts(&mut ws)?;
@@ -323,7 +323,7 @@ impl Session {
             "event" if is_run => self.assist_event(ws, &v["event"])?,
             "event" if self.announce == Some(id) => {
                 if let Some(url) = v["event"]["data"]["tts_output"]["url"].as_str().filter(|_| v["event"]["type"] == "tts-end") {
-                    self.announcer.play(&format!("http://{}{url}", self.shared.cfg.ha), 0);
+                    self.announcer.play(&format!("{}{url}", self.shared.cfg.ha_base()), 0);
                     self.announce = None;
                 }
             }
@@ -658,7 +658,7 @@ impl Session {
     }
 
     fn play(&mut self) {
-        let ha = self.shared.cfg.ha.clone();
+        let ha = self.shared.cfg.ha_base();
         let Some(run) = self.run.as_mut() else { return };
         if run.played {
             return;
@@ -667,7 +667,7 @@ impl Session {
         run.playing = true;
         run.played = true;
         let token = run.token;
-        self.player.play(&format!("http://{ha}{url}"), token);
+        self.player.play(&format!("{ha}{url}"), token);
         self.set_phase("speaking", |_| {});
     }
 

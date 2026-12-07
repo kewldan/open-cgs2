@@ -37,9 +37,10 @@ asks again, and `cgs2 config HOST config.json` pushes your own. Every key is opt
 
 | Key | |
 |---|---|
-| `home_assistant.url` | `http://host:8123`. Plain HTTP only; the panel talks to Home Assistant on your network. |
+| `home_assistant.url` | `http://host:8123`, or `https://host` for TLS: the WebSocket then uses TLS too, so the token does not cross the network in the clear. |
+| `home_assistant.ca` | With https and a certificate of your own (not from a public CA): a PEM file on the device of the CA that signed it, such as `/userdata/open-cgs2/ha-ca.pem`. |
 | `home_assistant.token` | A long-lived access token. A non-admin user is enough. |
-| `mqtt.host`, `port` (1883), `username`, `password` | The broker Home Assistant's MQTT integration uses. `sensord` publishes the readings there with MQTT discovery: temperature, humidity, CO₂, eTVOC, PM2.5, PM10, illuminance, battery and charging, every `mqtt.interval` seconds (15). `mqtt.discovery_prefix` is `homeassistant` by default. |
+| `mqtt.host`, `port` (1883, or 8883 with `tls`), `username`, `password`, `tls`, `ca` | The broker Home Assistant's MQTT integration uses. `sensord` publishes the readings there with MQTT discovery: temperature, humidity, CO₂, eTVOC, PM2.5, PM10, illuminance, battery and charging, every `mqtt.interval` seconds (15). `mqtt.discovery_prefix` is `homeassistant` by default. `tls: true` connects with TLS, so the password is not sent in the clear; `ca` is a PEM file of the CA for a broker with its own certificate. |
 
 Without `mqtt`, Home Assistant gets no readings, but the screen still works with Home Assistant.
 

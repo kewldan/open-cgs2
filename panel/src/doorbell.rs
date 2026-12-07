@@ -144,7 +144,7 @@ pub fn dismiss(shared: &Shared) {
 pub fn snapshot(cfg: &Config, s: &State) -> Value {
     let (Some(d), Some(e)) = (&cfg.doorbell, &s.doorbell.event) else { return Value::Null };
     let path = s.attrs.get(&d.camera).and_then(|a| a.get("entity_picture")?.as_str());
-    let picture = path.map(|p| format!("http://{}{p}", cfg.ha));
+    let picture = path.map(|p| format!("{}{p}", cfg.ha_base()));
     let relay = path.zip(d.relay.as_ref()).map(|(p, r)| format!("http://{r}{p}"));
     json!({"name": d.name, "ring": e.rank == 0, "label": e.label, "at": e.at, "picture": picture, "relay": relay})
 }

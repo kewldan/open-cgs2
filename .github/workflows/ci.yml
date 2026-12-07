@@ -22,7 +22,9 @@ jobs:
           sudo apt-get update && sudo apt-get install -y python3-pyqt5 python3-pyqt5.qtquick qml-module-qtquick2 qml-module-qtquick-window2 qml-module-qtqml-models2
           python3 -m unittest discover -s tests -v
       - name: Device build
-        run: scripts/bundle.sh
+        run: |
+          sudo apt-get install -y clang llvm
+          scripts/bundle.sh
 
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -52,7 +54,9 @@ jobs:
           echo "OPEN_CGS2_VERSION=$v" >> "$GITHUB_ENV"
           echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Device files
-        run: scripts/bundle.sh
+        run: |
+          sudo apt-get update && sudo apt-get install -y clang llvm
+          scripts/bundle.sh
       - name: Installers
         run: |
           pip install ziglang

@@ -1,5 +1,5 @@
 [workspace]
-members = ["installer", "panel", "sensord"]
+members = ["installer", "panel", "sensord", "tls"]
 exclude = ["adbd-auth"]
 resolver = "2"
 

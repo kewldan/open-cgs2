@@ -53,6 +53,10 @@ pub enum Weather {
 pub struct Config {
     /// host:port of Home Assistant, empty without one.
     pub ha: String,
+    /// Whether Home Assistant's URL is https: the WebSocket then uses TLS too.
+    pub ha_tls: bool,
+    /// A PEM file of the CA that signed Home Assistant's certificate, when it has its own.
+    pub ha_ca: Option<String>,
     pub token: String,
     pub assist: bool,
     pub pipeline: Option<String>,
@@ -101,7 +105,15 @@ fn slug(s: &str) -> String {
 fn host(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
     let host = rest.split('/').next().unwrap_or_default();
-    if host.is_empty() || host.contains(':') { host.into() } else { format!("{host}:8123") }
+    let default = if url.starts_with("https://") { 443 } else { 8123 };
+    if host.is_empty() || host.contains(':') { host.into() } else { format!("{host}:{default}") }
+}
+
+impl Config {
+    /// Home Assistant's base URL, for its pictures and audio.
+    pub fn ha_base(&self) -> String {
+        format!("{}://{}", if self.ha_tls { "https" } else { "http" }, self.ha)
+    }
 }
 
 fn groups(v: &Value) -> Vec<Group> {
@@ -311,6 +323,8 @@ impl Config {
             components,
             pages: v["pages"].clone(),
             ha,
+            ha_tls: v["home_assistant"]["url"].as_str().is_some_and(|u| u.starts_with("https://")),
+            ha_ca: v["home_assistant"]["ca"].as_str().map(String::from),
             name,
             detected,
         }
@@ -377,6 +391,11 @@ mod tests {
         assert_eq!(names, ["assist", "lights", "spotify", "thermostat", "weather"]);
         assert_eq!(c.components[0]["config"]["name"], "Luna");
         assert_eq!(c.ha, "ha.local:8123");
+        assert!(!c.ha_tls);
+        assert_eq!(c.ha_base(), "http://ha.local:8123");
+        let secure = Config::build(&json!({"home_assistant": {"url": "https://ha.example.org/", "token": "t"}}), &ui(), Value::Null);
+        assert_eq!((secure.ha.as_str(), secure.ha_tls), ("ha.example.org:443", true));
+        assert_eq!(secure.ha_base(), "https://ha.example.org:443");
         assert_eq!(c.groups[0].entities, ["light.kitchen"]);
         assert_eq!(c.music.as_ref().unwrap().default, "kitchen_speaker");
         assert_eq!(c.climate.as_deref(), Some("climate.hall"));
