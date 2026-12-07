@@ -45,6 +45,13 @@ Its files are Qingping's, so they are not in this repository: `scripts/bundle.sh
 `../stock/QingSnow2App` (or `STOCK_APP`) with `scripts/extract-stock-ui.py`, which also leaves out
 the translations and the language setting.
 
+Two pages of our own join the stock ones after the clock, in the stock cards' look: **Crypto**
+(BTC, ETH and SOL from Binance, with the last 24 hours) and **Rates** (the Central Bank of Russia's
+USD, EUR and CNY against the rouble, with the last 30 published days); tap a small card to bring it
+up. On New Year's Eve the last ten seconds are counted down over everything and fireworks play
+until 00:15 (the screen's night starts at 1 am that night); a tap ends them, and anything in
+`/userdata/open-cgs2/fireworks` shows them at once.
+
 `ui/stock` stands in for what the stock app's C++ gave its QML: `Root.qml` runs the stock
 `main.qml` with the objects it reads, `Qing/Snow` has the enums, and `OpenCgs2` has the readings
 (from `/run/open-cgs2/sensors`), the hourly and daily history (from sensord's

@@ -5,3 +5,7 @@ LocationController 1.0 LocationController.qml
 ScreenManager 1.0 ScreenManager.qml
 StockGlobal 1.0 StockGlobal.qml
 Stubs 1.0 Stubs.qml
+Market 1.0 Market.qml
+Spark 1.0 Spark.qml
+TickerPage 1.0 TickerPage.qml
+Fireworks 1.0 Fireworks.qml

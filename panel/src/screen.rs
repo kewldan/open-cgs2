@@ -2,7 +2,7 @@
 //! (sensord's reading) with the app's curve, smoothing and ramp, or stays at the level in
 //! screen.json. On battery the screen goes off after 5 minutes without a touch (`idle` in
 //! screen.json), and plugging or unplugging the charger lights it. A screen lit at midnight goes
-//! off until 8 am. A short press of the power key switches the screen; holding it for 1.5 s lights
+//! off until 8 am (at 1 am on New Year's night, after the fireworks). A short press of the power key switches the screen; holding it for 1.5 s lights
 //! a dark screen, or powers the device off.
 use crate::log;
 use serde_json::Value;
@@ -190,16 +190,22 @@ fn watch_key() {
     });
 }
 
-/// Minutes after local midnight.
-fn local_minutes() -> Option<u32> {
+/// Minutes after local midnight, and whether it is New Year's Day.
+fn local_time() -> Option<(u32, bool)> {
     unsafe {
         let t = libc::time(std::ptr::null_mut());
         let mut tm: libc::tm = std::mem::zeroed();
         if libc::localtime_r(&t, &mut tm).is_null() {
             return None;
         }
-        Some(tm.tm_hour as u32 * 60 + tm.tm_min as u32)
+        Some((tm.tm_hour as u32 * 60 + tm.tm_min as u32, tm.tm_mon == 0 && tm.tm_mday == 1))
     }
+}
+
+/// Minutes after local midnight when the night starts: an hour late on New Year's night, for the
+/// screen's fireworks.
+fn night_start(new_year: bool) -> u32 {
+    if new_year { 60 } else { 0 }
 }
 
 /// Whether minute `at` lies in (prev, now], across midnight. Larger steps are clock jumps.
@@ -224,7 +230,7 @@ pub fn run() {
     }
     active();
     let prefs = Prefs::load();
-    let mut prev = local_minutes();
+    let mut prev = local_time().map(|(n, _)| n);
     let mut filter = LightFilter::default();
     let mut target: Option<i32> = None;
     let mut charging = None;
@@ -263,9 +269,9 @@ pub fn run() {
         if lit() == Some(true) && charging == Some(false) && prefs.idle.is_some_and(|m| idle >= Duration::from_secs(m * 60)) {
             set(false, "idle on battery");
         }
-        let now = local_minutes();
-        if let (Some(p), Some(n)) = (prev, now) {
-            if passed(p, n, 0) && lit() == Some(true) {
+        let now = local_time();
+        if let (Some(p), Some((n, new_year))) = (prev, now) {
+            if passed(p, n, night_start(new_year)) && lit() == Some(true) {
                 set(false, "night");
                 if let Err(e) = std::fs::write(NIGHT_OFF, "") {
                     log(format!("{NIGHT_OFF}: {e}"));
@@ -275,7 +281,7 @@ pub fn run() {
                 set(true, "night over");
             }
         }
-        prev = now;
+        prev = now.map(|(n, _)| n);
     }
 }
 
@@ -304,5 +310,6 @@ mod tests {
     fn notices_midnight_and_the_end_of_the_night() {
         assert!(passed(1439, 0, 0) && passed(479, 480, NIGHT_END));
         assert!(!passed(0, 1, 0) && !passed(100, 400, NIGHT_END));
+        assert!(!passed(1439, 0, night_start(true)) && passed(59, 60, night_start(true)));
     }
 }

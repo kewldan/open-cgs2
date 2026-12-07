@@ -27,6 +27,14 @@ StockMain {
     property QtObject buttonManager: stubs.buttonManager
     property QtObject qmlUtils: stubs.qmlUtils
     property ListModel hourlyModel: airdataController.hourlyModel
+    // Prices for our Crypto and Rates pages, added to the stock pages by extract-stock-ui.py.
+    property Market market: Market {}
+
+    Fireworks {
+        parent: root.overlay
+        anchors.fill: parent
+        z: 900
+    }
 
     // Our frame-rate overlay (ui/qml/kit) over the stock screen while /userdata/open-cgs2/perf has
     // anything in it.

@@ -13,7 +13,7 @@ differ only in case (Main and main), so for a device the files go straight into 
 appends to one that exists) under --prefix rather than through a case-insensitive disk.
 
 The screen stays in English: the translations and the language page are left out (DROP), and the
-settings lose their Language entry (PATCHES).
+settings lose their Language entry; our pages join the main pages (PATCHES).
 
 Usage: scripts/extract-stock-ui.py QingSnow2App OUTDIR
        scripts/extract-stock-ui.py --tar BUNDLE.tar --prefix ./open-cgs2/ui/stock/ --url URL QingSnow2App
@@ -104,8 +104,20 @@ def stock_files(elf):
 # Stock files not extracted: the translations, the language page and its pictures.
 DROP = ("LANG_", "Modules/Language/")
 
+# Our pages among the stock main pages, after the readings (ui/stock/OpenCgs2/Pages).
+OUR_PAGES = b"".join(b"""
+                    ListElement {
+                        name: "%s"
+                        source: "qrc:/OpenCgs2/Pages/%s.qml"
+                    }""" % (name, file) for name, file in [(b"cryptoView", b"CryptoView"), (b"ratesView", b"RatesView")])
+
 # (file, stock text, replacement): each must match once, or the stock app has changed under us.
 PATCHES = [
+    ("Main/MainPage.qml",
+     b"""                        source: "qrc:/Main/Views/AirDatas/AirDatasView.qml"
+                    }""",
+     b"""                        source: "qrc:/Main/Views/AirDatas/AirDatasView.qml"
+                    }""" + OUR_PAGES),
     ("Setting/SettingMenu.qml",
      b"""            /* \xe7\xb3\xbb\xe7\xbb\x9f\xe8\xaf\xad\xe8\xa8\x80 */
             SettingItem {
