@@ -1,0 +1,12 @@
+module Qing.Snow
+AirError 1.0 AirError.qml
+AirState 1.0 AirState.qml
+Airmx 1.0 Airmx.qml
+AppError 1.0 AppError.qml
+Global 1.0 Global.qml
+LocationError 1.0 LocationError.qml
+Screen 1.0 Screen.qml
+UpdateError 1.0 UpdateError.qml
+UpdateState 1.0 UpdateState.qml
+WiFiError 1.0 WiFiError.qml
+WiFiState 1.0 WiFiState.qml

@@ -17,5 +17,15 @@ cp -r device dist/device
 cp target/aarch64-unknown-linux-musl/release/panel target/aarch64-unknown-linux-musl/release/sensord dist/device/open-cgs2/
 cp adbd-auth/target/aarch64-unknown-linux-musl/release/libadbd_auth.so dist/device/open-cgs2/adbd-auth.so
 echo "$OPEN_CGS2_VERSION" > dist/device/open-cgs2/VERSION
+rm -f dist/bundle.tar
 tar -C dist/device -cf dist/bundle.tar .
+# The stock screen, from a copy of the stock app pulled from your own device: its files are
+# Qingping's, so they come from there and not from this repository.
+STOCK_APP=${STOCK_APP:-../stock/QingSnow2App}
+if [ -f "$STOCK_APP" ]; then
+  python3 scripts/extract-stock-ui.py --tar dist/bundle.tar --prefix ./open-cgs2/ui/stock/ \
+    --url file:///opt/open-cgs2/ui/stock/ "$STOCK_APP"
+else
+  echo "no stock app at $STOCK_APP: the bundle has our screen only"
+fi
 echo "dist/bundle.tar ($OPEN_CGS2_VERSION)"

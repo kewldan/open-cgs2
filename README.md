@@ -37,6 +37,25 @@ next to it. `Theme` holds the colours, type, spacing and air-quality levels the 
 The kit avoids what the PX30's Mali-G31 draws slowly: no shaders, `layer.enabled`, blurs or
 shadows, and nothing animates while nothing changes.
 
+## The stock screen
+
+With a copy of the stock app (`QingSnow2App`, pulled from your own device) the device shows the
+stock firmware's screen instead of the demo, in English, on sensord's readings and history.
+Its files are Qingping's, so they are not in this repository: `scripts/bundle.sh` takes them from
+`../stock/QingSnow2App` (or `STOCK_APP`) with `scripts/extract-stock-ui.py`, which also leaves out
+the translations and the language setting.
+
+`ui/stock` stands in for what the stock app's C++ gave its QML: `Root.qml` runs the stock
+`main.qml` with the objects it reads, `Qing/Snow` has the enums, and `OpenCgs2` has the readings
+(from `/run/open-cgs2/sensors`), the hourly and daily history (from sensord's
+`/userdata/open-cgs2/hourly`) and stubs for the rest. To try it on a computer:
+
+```bash
+python3 scripts/extract-stock-ui.py ../stock/QingSnow2App stock-ui
+cp -R device/open-cgs2/ui/stock/. stock-ui/
+qmlscene -I stock-ui stock-ui/Root.qml
+```
+
 ## Get started
 
 1. On the device: **Settings → About**, tap **Device Name** 7 times, then in **Developer options**

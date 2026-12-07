@@ -59,8 +59,14 @@ start_panel() {
 start_screen() {
   log "starting screen"
   mkdir -p -m 700 /run/qt
-  # The screen reads sensord's readings from /run/open-cgs2/sensors.
-  QML_XHR_ALLOW_FILE_READ=1 XDG_RUNTIME_DIR=/run/qt qmlscene -platform eglfs $UI/qml/main.qml </dev/null >/dev/null 2>>$STATE/screen.log &
+  # The stock screen when the bundle has it (scripts/bundle.sh with the stock app), else ours. Both
+  # read sensord's readings from /run/open-cgs2/sensors.
+  if [ -f $UI/stock/StockMain.qml ]; then
+    set -- -I $UI/stock $UI/stock/Root.qml
+  else
+    set -- $UI/qml/main.qml
+  fi
+  QML_XHR_ALLOW_FILE_READ=1 XDG_RUNTIME_DIR=/run/qt qmlscene -platform eglfs "$@" </dev/null >/dev/null 2>>$STATE/screen.log &
   screen_since=$(now)
 }
 
