@@ -78,6 +78,13 @@ is `false` or `"auto"`. Left out, a component takes the default from its manifes
 | `intercom` | auto | the installer gave it a household key, or `peers` are listed | `name` (defaults to `device.name`), `port` (8098), `key`, `peers: [{"name", "host"}]`. |
 | `path` | off | | `station`: a RidePATH code (`GRV`); `source`: the feed URL, for a proxy; `hide_under_minutes`: leave out trains sooner than the walk to the station. |
 
+With a household key, hellos carry the sender's address under their MAC and are refused from any
+other address; each stream header is signed for one sender and one receiver with a fresh nonce,
+a header seen before is refused, and the audio is encrypted under that nonce. Units on this
+protocol do not talk to units on the older one, so update every unit together. At most 8 streams
+come in at once, each for up to 3 minutes. Without a key, only the listed `peers`' addresses are
+let in and the audio is not encrypted.
+
 What the panel finds in Home Assistant is kept in `/userdata/open-cgs2/detected.json` and checked
 on every connection; when it changes (Spotify added, a new room with lights), the panel restarts
 with the new components. Anything set in config.json wins over what was found.

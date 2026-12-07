@@ -5,12 +5,12 @@
 use crate::{audio, ha::Cmd, log, screen, Shared};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::os::fd::AsRawFd;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
@@ -42,6 +42,10 @@ const HELLO_EVERY: Duration = Duration::from_secs(10);
 const PEER_TTL: Duration = Duration::from_secs(35);
 /// Signed headers and hellos are accepted this far from the local clock, in seconds.
 const CLOCK_SLACK: i64 = 300;
+/// Incoming streams played or being checked at once; more are refused.
+const MAX_INCOMING: usize = 8;
+/// An incoming stream is cut after this long: Talk is held, not left on.
+const MAX_STREAM: Duration = Duration::from_secs(180);
 
 struct Agc {
     g: f32,
@@ -104,8 +108,8 @@ pub struct Peer {
     pub host: IpAddr,
 }
 
-/// The first 32 hex digits of HMAC-SHA256.
-fn sign(key: &[u8], msg: &str) -> String {
+/// HMAC-SHA256.
+fn hmac(key: &[u8], msg: &[u8]) -> [u8; 32] {
     let mut k = [0u8; 64];
     if key.len() > 64 {
         k[..32].copy_from_slice(&Sha256::digest(key));
@@ -113,31 +117,113 @@ fn sign(key: &[u8], msg: &str) -> String {
         k[..key.len()].copy_from_slice(key);
     }
     let pad = |b: u8| k.iter().map(|x| x ^ b).collect::<Vec<u8>>();
-    let inner = Sha256::new().chain_update(pad(0x36)).chain_update(msg.as_bytes()).finalize();
-    let outer = Sha256::new().chain_update(pad(0x5c)).chain_update(inner).finalize();
-    outer[..16].iter().map(|b| format!("{b:02x}")).collect()
+    let inner = Sha256::new().chain_update(pad(0x36)).chain_update(msg).finalize();
+    Sha256::new().chain_update(pad(0x5c)).chain_update(inner).finalize().into()
+}
+
+/// The first 32 hex digits of HMAC-SHA256.
+fn sign(key: &[u8], msg: &str) -> String {
+    hmac(key, msg.as_bytes())[..16].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Compares two MACs in time that does not depend on where they differ.
+fn same(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |d, (x, y)| d | (x ^ y)) == 0
+}
+
+/// A fresh random nonce, 16 hex digits.
+fn nonce() -> String {
+    let mut b = [0u8; 8];
+    if std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).is_err() {
+        // No urandom: the time and a counter still never repeat on this unit.
+        static N: AtomicU64 = AtomicU64::new(0);
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+        b = (t ^ N.fetch_add(1, Ordering::Relaxed).rotate_left(48)).to_le_bytes();
+    }
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// Encrypts or decrypts a stream's PCM: XOR with HMAC-SHA256(key, "audio NONCE COUNTER") blocks,
+/// a stream cipher that is safe while a nonce is never reused with the key.
+struct Keystream {
+    key: Vec<u8>,
+    nonce: String,
+    counter: u64,
+    block: [u8; 32],
+    used: usize,
+}
+
+impl Keystream {
+    fn new(key: &[u8], nonce: &str) -> Keystream {
+        Keystream { key: key.to_vec(), nonce: nonce.to_string(), counter: 0, block: [0; 32], used: 32 }
+    }
+
+    fn apply(&mut self, data: &mut [u8]) {
+        for b in data {
+            if self.used == 32 {
+                self.block = hmac(&self.key, format!("audio {} {}", self.nonce, self.counter).as_bytes());
+                self.counter += 1;
+                self.used = 0;
+            }
+            *b ^= self.block[self.used];
+            self.used += 1;
+        }
+    }
 }
 
 fn epoch() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
-fn header(key: Option<&[u8]>, t: i64) -> Vec<u8> {
+/// What a signed stream header's MAC covers: the time, a nonce that is never reused, and who
+/// sends to whom, so a header cannot be replayed or sent on to another unit.
+fn talk_message(t: i64, nonce: &str, from: &str, to: &str) -> String {
+    format!("talk {t} {nonce} {from}\n{to}")
+}
+
+/// The stream header `from` sends to `to`, with the nonce its PCM is encrypted under.
+fn header(key: Option<&[u8]>, t: i64, nonce: &str, from: &str, to: &str) -> Vec<u8> {
     match key {
-        Some(k) => format!("CGS2-INTERCOM 2 {t} {}\n", sign(k, &format!("talk {t}"))).into_bytes(),
+        Some(k) => format!("CGS2-INTERCOM 3 {t} {nonce} {}\n", sign(k, &talk_message(t, nonce, from, to))).into_bytes(),
         None => HEADER.to_vec(),
     }
 }
 
-fn hello(key: &[u8], t: i64, id: u64, name: &str) -> String {
-    format!("CGS2-HELLO {t} {id} {} {name}", sign(key, &format!("hello {t} {id} {name}")))
+/// The hello names the address it is sent from, under the MAC, so a copy re-sent from another
+/// address does not move the peer there.
+fn hello(key: &[u8], t: i64, id: u64, ip: IpAddr, name: &str) -> String {
+    format!("CGS2-HELLO2 {t} {id} {ip} {} {name}", sign(key, &format!("hello {t} {id} {ip}\n{name}")))
 }
 
-/// The sender's id and name, if the hello is signed with `key` and recent.
-fn parse_hello(key: &[u8], text: &str, now: i64) -> Option<(u64, String)> {
-    let mut parts = text.strip_prefix("CGS2-HELLO ")?.splitn(4, ' ');
-    let (t, id, mac, name) = (parts.next()?.parse::<i64>().ok()?, parts.next()?.parse::<u64>().ok()?, parts.next()?, parts.next()?);
-    ((t - now).abs() <= CLOCK_SLACK && mac == sign(key, &format!("hello {t} {id} {name}")) && !name.is_empty()).then(|| (id, name.to_string()))
+/// The sender's id and name, if the hello is signed with `key`, recent and sent from the address
+/// it names.
+fn parse_hello(key: &[u8], text: &str, from: IpAddr, now: i64) -> Option<(u64, String)> {
+    let mut parts = text.strip_prefix("CGS2-HELLO2 ")?.splitn(5, ' ');
+    let (t, id) = (parts.next()?.parse::<i64>().ok()?, parts.next()?.parse::<u64>().ok()?);
+    let (ip, mac, name) = (parts.next()?.parse::<IpAddr>().ok()?, parts.next()?, parts.next()?);
+    let ok = (t - now).abs() <= CLOCK_SLACK && ip == from && !name.is_empty() && same(mac, &sign(key, &format!("hello {t} {id} {ip}\n{name}")));
+    ok.then(|| (id, name.to_string()))
+}
+
+/// This unit's IPv4 address on the LAN: the first one on an interface that is up and not loopback.
+fn local_ipv4() -> Option<IpAddr> {
+    let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
+    if unsafe { libc::getifaddrs(&mut list) } != 0 {
+        return None;
+    }
+    let mut found = None;
+    let mut at = list;
+    while !at.is_null() && found.is_none() {
+        let ifa = unsafe { &*at };
+        let up = ifa.ifa_flags & libc::IFF_UP as u32 != 0 && ifa.ifa_flags & libc::IFF_LOOPBACK as u32 == 0;
+        if up && !ifa.ifa_addr.is_null() && unsafe { (*ifa.ifa_addr).sa_family } as i32 == libc::AF_INET {
+            let sin = unsafe { &*(ifa.ifa_addr as *const libc::sockaddr_in) };
+            found = Some(IpAddr::V4(Ipv4Addr::from(u32::from_be(sin.sin_addr.s_addr))));
+        }
+        at = ifa.ifa_next;
+    }
+    unsafe { libc::freeifaddrs(list) };
+    found
 }
 
 impl Intercom {
@@ -269,6 +355,9 @@ struct Incoming {
     shared: Arc<Shared>,
     tx: Sender<Cmd>,
     next_id: AtomicU64,
+    /// Nonces of the signed headers taken in the last 2 × CLOCK_SLACK, with their times.
+    nonces: Mutex<HashMap<String, i64>>,
+    active: AtomicUsize,
 }
 
 impl Incoming {
@@ -285,16 +374,31 @@ impl Incoming {
         r
     }
 
-    fn receive(&self, mut socket: TcpStream, peers: &[Peer], key: Option<&[u8]>) {
+    /// Takes a stream's nonce once: a header seen before is a replay.
+    fn fresh(&self, nonce: &str, t: i64) -> bool {
+        let mut seen = self.nonces.lock().unwrap();
+        let now = epoch();
+        seen.retain(|_, at| (now - *at).abs() <= 2 * CLOCK_SLACK);
+        seen.insert(nonce.to_string(), t).is_none()
+    }
+
+    fn receive(&self, mut socket: TcpStream, peers: &[Peer], key: Option<&[u8]>, me: &str) {
         let Ok(addr) = socket.peer_addr() else { return };
         let Some(peer) = peers.iter().find(|p| p.host == addr.ip()) else {
             log(format!("intercom rejected {addr}: not a peer"));
             return;
         };
-        if let Err(e) = read_header(&mut socket, key) {
-            log(format!("intercom rejected {}: {e}", peer.name));
-            return;
-        }
+        let mut cipher = match read_header(&mut socket, key, &peer.name, me) {
+            Ok(Some((nonce, t))) if !self.fresh(&nonce, t) => {
+                log(format!("intercom rejected {}: replayed header", peer.name));
+                return;
+            }
+            Ok(signed) => signed.zip(key).map(|((nonce, _), k)| Keystream::new(k, &nonce)),
+            Err(e) => {
+                log(format!("intercom rejected {}: {e}", peer.name));
+                return;
+            }
+        };
         let started = Instant::now();
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         self.change(|m| m.add(id, peer.name.clone()));
@@ -306,10 +410,17 @@ impl Incoming {
         let mut buf = [0u8; 4096];
         let mut odd = None;
         loop {
+            if started.elapsed() >= MAX_STREAM {
+                log(format!("intercom incoming {} cut after {} s", peer.name, MAX_STREAM.as_secs()));
+                break;
+            }
             let n = match socket.read(&mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => n,
             };
+            if let Some(c) = cipher.as_mut() {
+                c.apply(&mut buf[..n]);
+            }
             let mut samples = Vec::with_capacity((n + 1) / 2);
             let mut i = 0;
             if let Some(lo) = odd.take() {
@@ -328,27 +439,40 @@ impl Incoming {
     }
 }
 
-fn signed(key: &[u8], header: &[u8]) -> bool {
+/// The nonce and time of a header that `from` signed for `to` with `key` recently.
+fn signed(key: &[u8], header: &[u8], from: &str, to: &str) -> Option<(String, i64)> {
     let text = String::from_utf8_lossy(header);
-    let Some((t, mac)) = text.trim_end().strip_prefix("CGS2-INTERCOM 2 ").and_then(|r| r.split_once(' ')) else { return false };
-    t.parse::<i64>().is_ok_and(|t| (t - epoch()).abs() <= CLOCK_SLACK && mac == sign(key, &format!("talk {t}")))
+    let mut parts = text.trim_end().strip_prefix("CGS2-INTERCOM 3 ")?.split(' ');
+    let (t, nonce, mac) = (parts.next()?.parse::<i64>().ok()?, parts.next()?, parts.next()?);
+    let ok = parts.next().is_none()
+        && nonce.len() == 16
+        && nonce.bytes().all(|b| b.is_ascii_hexdigit())
+        && (t - epoch()).abs() <= CLOCK_SLACK
+        && same(mac, &sign(key, &talk_message(t, nonce, from, to)));
+    ok.then(|| (nonce.to_string(), t))
 }
 
-fn read_header(socket: &mut TcpStream, key: Option<&[u8]>) -> io::Result<()> {
+/// Reads the stream header: with a key, its nonce and time; without one, nothing.
+fn read_header(socket: &mut TcpStream, key: Option<&[u8]>, from: &str, to: &str) -> io::Result<Option<(String, i64)>> {
     let until = Instant::now() + Duration::from_secs(2);
     let mut header = Vec::new();
-    for _ in 0..64 {
+    for _ in 0..128 {
         let left = until.checked_duration_since(Instant::now()).ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "header timeout"))?;
         socket.set_read_timeout(Some(left))?;
         let mut byte = [0];
         socket.read_exact(&mut byte)?;
         header.push(byte[0]);
         if byte[0] == b'\n' {
-            if !key.map_or(header == HEADER, |k| signed(k, &header)) {
-                break;
-            }
+            let result = match key {
+                Some(k) => match signed(k, &header, from, to) {
+                    Some(n) => Some(n),
+                    None => break,
+                },
+                None if header == HEADER => None,
+                None => break,
+            };
             socket.set_read_timeout(Some(READ_TIMEOUT))?;
-            return Ok(());
+            return Ok(result);
         }
     }
     Err(io::Error::new(io::ErrorKind::InvalidData, "bad header"))
@@ -420,7 +544,7 @@ impl LinkStats {
     }
 }
 
-fn send_link(peer: &Peer, port: u16, key: Option<&[u8]>, queue: Arc<(Mutex<LinkQueue>, Condvar)>, status: impl Fn(&'static str)) {
+fn send_link(peer: &Peer, port: u16, key: Option<&[u8]>, me: &str, queue: Arc<(Mutex<LinkQueue>, Condvar)>, status: impl Fn(&'static str)) {
     let (m, c) = &*queue;
     let current = Mutex::new(None::<TcpStream>);
     let done = AtomicBool::new(false);
@@ -453,7 +577,9 @@ fn send_link(peer: &Peer, port: u16, key: Option<&[u8]>, queue: Arc<(Mutex<LinkQ
                     *current.lock().unwrap() = Some(socket.try_clone()?);
                 }
                 connected = Some(Instant::now());
-                stats.write(&mut socket, &header(key, epoch()))?;
+                let n = nonce();
+                stats.write(&mut socket, &header(key, epoch(), &n, me, &peer.name))?;
+                let mut cipher = key.map(|k| Keystream::new(k, &n));
                 live = true;
                 status("live");
                 loop {
@@ -461,7 +587,10 @@ fn send_link(peer: &Peer, port: u16, key: Option<&[u8]>, queue: Arc<(Mutex<LinkQ
                         let mut q = c.wait_while(m.lock().unwrap(), |q| q.open && q.chunks.is_empty()).unwrap();
                         q.chunks.pop_front()
                     };
-                    let Some(pcm) = pcm else { break };
+                    let Some(mut pcm) = pcm else { break };
+                    if let Some(c) = cipher.as_mut() {
+                        c.apply(&mut pcm);
+                    }
                     stats.write(&mut socket, &pcm)?;
                 }
                 socket.shutdown(Shutdown::Write)
@@ -554,7 +683,14 @@ pub struct Service {
 
 impl Service {
     pub fn start(shared: Arc<Shared>, tx: Sender<Cmd>) -> Arc<Service> {
-        let incoming = Arc::new(Incoming { mixer: Mutex::new(Mixer::default()), shared: shared.clone(), tx: tx.clone(), next_id: AtomicU64::new(1) });
+        let incoming = Arc::new(Incoming {
+            mixer: Mutex::new(Mixer::default()),
+            shared: shared.clone(),
+            tx: tx.clone(),
+            next_id: AtomicU64::new(1),
+            nonces: Mutex::new(HashMap::new()),
+            active: AtomicUsize::new(0),
+        });
         let service: Arc<Service> = Arc::new_cyclic(|weak: &std::sync::Weak<Service>| {
             let weak = weak.clone();
             Service {
@@ -583,9 +719,18 @@ impl Service {
                     for socket in listener.incoming() {
                         match socket {
                             Ok(socket) => {
+                                if incoming.active.fetch_add(1, Ordering::SeqCst) >= MAX_INCOMING {
+                                    incoming.active.fetch_sub(1, Ordering::SeqCst);
+                                    log(format!("intercom refused {:?}: {MAX_INCOMING} streams already", socket.peer_addr().ok()));
+                                    continue;
+                                }
                                 let (incoming, peers) = (incoming.clone(), shared.read(|s| s.intercom.peers.clone()));
-                                let key = shared.cfg.intercom.as_ref().and_then(|c| c.key.clone());
-                                thread::spawn(move || incoming.receive(socket, &peers, key.as_deref()));
+                                let cfg = shared.cfg.intercom.as_ref().unwrap();
+                                let (key, me) = (cfg.key.clone(), cfg.name.clone());
+                                thread::spawn(move || {
+                                    incoming.receive(socket, &peers, key.as_deref(), &me);
+                                    incoming.active.fetch_sub(1, Ordering::SeqCst);
+                                });
                             }
                             Err(e) => { log(format!("intercom accept: {e}")); thread::sleep(Duration::from_secs(1)); }
                         }
@@ -634,8 +779,8 @@ impl Service {
             let link = Link::new();
             let queue = link.queue.clone();
             t.links.push(link);
-            let (shared, generation, port, key) = (self.shared.clone(), t.generation, cfg.port, cfg.key.clone());
-            thread::spawn(move || send_link(&peer, port, key.as_deref(), queue, |state| link_status(&shared, generation, index, state)));
+            let (shared, generation, port, key, me) = (self.shared.clone(), t.generation, cfg.port, cfg.key.clone(), cfg.name.clone());
+            thread::spawn(move || send_link(&peer, port, key.as_deref(), &me, queue, |state| link_status(&shared, generation, index, state)));
         }
         self.mic.start();
     }
@@ -735,13 +880,15 @@ fn discover(shared: &Shared) {
     loop {
         if last_hello.is_none_or(|t| t.elapsed() >= HELLO_EVERY) {
             last_hello = Some(Instant::now());
-            let msg = hello(key, epoch(), id, &cfg.name);
-            if let Err(e) = socket.send_to(msg.as_bytes(), (Ipv4Addr::BROADCAST, cfg.port)) {
-                log(format!("intercom hello: {e}"));
+            if let Some(ip) = local_ipv4() {
+                let msg = hello(key, epoch(), id, ip, &cfg.name);
+                if let Err(e) = socket.send_to(msg.as_bytes(), (Ipv4Addr::BROADCAST, cfg.port)) {
+                    log(format!("intercom hello: {e}"));
+                }
             }
         }
         if let Ok((n, from)) = socket.recv_from(&mut buf) {
-            if let Some((other, name)) = parse_hello(key, &String::from_utf8_lossy(&buf[..n]), epoch()) {
+            if let Some((other, name)) = parse_hello(key, &String::from_utf8_lossy(&buf[..n]), from.ip(), epoch()) {
                 if other != id && name != cfg.name {
                     if !seen.contains_key(&name) {
                         log(format!("intercom found {name} at {}", from.ip()));
@@ -985,15 +1132,52 @@ mod tests {
     #[test]
     fn hellos_and_headers_need_the_key_and_a_recent_time() {
         let now = epoch();
-        let msg = hello(KEY, now, 7, "Living Room");
-        assert_eq!(parse_hello(KEY, &msg, now), Some((7, "Living Room".into())));
-        assert_eq!(parse_hello(b"another key, sixteen+", &msg, now), None);
-        assert_eq!(parse_hello(KEY, &msg, now + CLOCK_SLACK + 1), None);
-        assert_eq!(parse_hello(KEY, &msg.replace("Living", "Dining"), now), None);
-        assert!(signed(KEY, &header(Some(KEY), now)));
-        assert!(!signed(KEY, &header(Some(KEY), now - CLOCK_SLACK - 1)));
-        assert!(!signed(b"another key, sixteen+", &header(Some(KEY), now)));
-        assert!(header(Some(KEY), now).len() < 64);
+        let ip: IpAddr = "192.0.2.5".parse().unwrap();
+        let msg = hello(KEY, now, 7, ip, "Living Room");
+        assert_eq!(parse_hello(KEY, &msg, ip, now), Some((7, "Living Room".into())));
+        assert_eq!(parse_hello(b"another key, sixteen+", &msg, ip, now), None);
+        assert_eq!(parse_hello(KEY, &msg, ip, now + CLOCK_SLACK + 1), None);
+        assert_eq!(parse_hello(KEY, &msg.replace("Living", "Dining"), ip, now), None);
+        let n = nonce();
+        let h = header(Some(KEY), now, &n, "Hall", "Kitchen");
+        assert_eq!(signed(KEY, &h, "Hall", "Kitchen"), Some((n.clone(), now)));
+        assert_eq!(signed(KEY, &header(Some(KEY), now - CLOCK_SLACK - 1, &n, "Hall", "Kitchen"), "Hall", "Kitchen"), None);
+        assert_eq!(signed(b"another key, sixteen+", &h, "Hall", "Kitchen"), None);
+        assert!(h.len() < 128);
+    }
+
+    #[test]
+    fn a_hello_resent_from_another_address_is_refused() {
+        let now = epoch();
+        let msg = hello(KEY, now, 7, "192.0.2.5".parse().unwrap(), "Living Room");
+        assert_eq!(parse_hello(KEY, &msg, "192.0.2.66".parse().unwrap(), now), None);
+        let forged = msg.replace("192.0.2.5", "192.0.2.66");
+        assert_eq!(parse_hello(KEY, &forged, "192.0.2.66".parse().unwrap(), now), None);
+    }
+
+    #[test]
+    fn a_header_is_bound_to_its_sender_and_receiver() {
+        let now = epoch();
+        let h = header(Some(KEY), now, &nonce(), "Hall", "Kitchen");
+        assert_eq!(signed(KEY, &h, "Attic", "Kitchen"), None);
+        assert_eq!(signed(KEY, &h, "Hall", "Bedroom"), None);
+    }
+
+    #[test]
+    fn keystream_round_trips_and_depends_on_the_nonce() {
+        let pcm: Vec<u8> = (0..1000u32).map(|i| i as u8).collect();
+        let mut a = pcm.clone();
+        Keystream::new(KEY, "0011223344556677").apply(&mut a);
+        assert_ne!(a, pcm);
+        let mut other = pcm.clone();
+        Keystream::new(KEY, "8899aabbccddeeff").apply(&mut other);
+        assert_ne!(a, other);
+        // Decrypting in odd-sized pieces gives the same bytes back.
+        let mut k = Keystream::new(KEY, "0011223344556677");
+        for piece in a.chunks_mut(7) {
+            k.apply(piece);
+        }
+        assert_eq!(a, pcm);
     }
 
     fn receiver(peers: Vec<Peer>) -> (Arc<Incoming>, SocketAddr, thread::JoinHandle<()>, Receiver<Cmd>) {
@@ -1004,17 +1188,26 @@ mod tests {
         let cfg = Config::build(&json!({}), std::path::Path::new("."), Value::Null);
         let shared = Arc::new(Shared { cfg, state: Mutex::new(State { phase: "idle", ..State::default() }), changed: Condvar::new() });
         let (tx, rx) = mpsc::channel();
-        let incoming = Arc::new(Incoming { mixer: Mutex::new(Mixer::default()), shared, tx, next_id: AtomicU64::new(1) });
+        let incoming = Arc::new(Incoming {
+            mixer: Mutex::new(Mixer::default()),
+            shared,
+            tx,
+            next_id: AtomicU64::new(1),
+            nonces: Mutex::new(HashMap::new()),
+            active: AtomicUsize::new(0),
+        });
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let addr = listener.local_addr().unwrap();
         let i = incoming.clone();
-        let worker = thread::spawn(move || i.receive(listener.accept().unwrap().0, &peers, key));
+        let worker = thread::spawn(move || i.receive(listener.accept().unwrap().0, &peers, key, "Kitchen"));
         (incoming, addr, worker, rx)
     }
 
     #[test]
     fn plays_only_signed_streams_when_keyed() {
-        for (header, played) in [(header(Some(KEY), epoch()), true), (HEADER.to_vec(), false)] {
+        let good = header(Some(KEY), epoch(), &nonce(), "Living Room", "Kitchen");
+        let elsewhere = header(Some(KEY), epoch(), &nonce(), "Living Room", "Bedroom");
+        for (header, played) in [(good, true), (HEADER.to_vec(), false), (elsewhere, false)] {
             let (i, addr, worker, _) = receiver_with(vec![peer()], Some(KEY));
             let mut socket = TcpStream::connect(addr).unwrap();
             socket.write_all(&header).unwrap();
@@ -1038,6 +1231,27 @@ mod tests {
     }
 
     #[test]
+    fn refuses_a_replayed_header() {
+        let h = header(Some(KEY), epoch(), &nonce(), "Living Room", "Kitchen");
+        let (i, addr, worker, _) = receiver_with(vec![peer()], Some(KEY));
+        let mut socket = TcpStream::connect(addr).unwrap();
+        socket.write_all(&h).unwrap();
+        drop(socket);
+        worker.join().unwrap();
+        // The same header again, to the same unit.
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let j = i.clone();
+        let worker = thread::spawn(move || j.receive(listener.accept().unwrap().0, &[peer()], Some(KEY), "Kitchen"));
+        let mut socket = TcpStream::connect(addr).unwrap();
+        socket.write_all(&h).unwrap();
+        socket.write_all(&[1u8; 640]).unwrap();
+        drop(socket);
+        worker.join().unwrap();
+        assert_eq!(i.next_id.load(Ordering::Relaxed), 2, "only the first stream was taken");
+    }
+
+    #[test]
     fn refuses_connections_from_non_peers() {
         let peers = vec![Peer { name: "Elsewhere".into(), host: "127.0.0.2".parse().unwrap() }];
         let (i, addr, worker, _) = receiver(peers);
@@ -1050,7 +1264,7 @@ mod tests {
 
     #[test]
     fn rejects_wrong_and_overlong_headers() {
-        for header in [b"CGS2-INTERCOM 2\n".to_vec(), vec![b'x'; 64]] {
+        for header in [b"CGS2-INTERCOM 2\n".to_vec(), vec![b'x'; 128]] {
             let (i, addr, worker, _) = receiver(vec![peer()]);
             let mut socket = TcpStream::connect(addr).unwrap();
             socket.write_all(&header).unwrap();
@@ -1063,7 +1277,7 @@ mod tests {
         let link = Link::new();
         let queue = link.queue.clone();
         let (tx, rx) = mpsc::channel();
-        let worker = thread::spawn(move || send_link(&peer(), port, None, queue, |state| { tx.send(state).unwrap(); }));
+        let worker = thread::spawn(move || send_link(&peer(), port, None, "Kitchen", queue, |state| { tx.send(state).unwrap(); }));
         (link, worker, rx)
     }
 
@@ -1099,7 +1313,7 @@ mod tests {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let (link, worker, status) = sender(listener.local_addr().unwrap().port());
         let mut socket = accept(&listener);
-        read_header(&mut socket, None).unwrap();
+        read_header(&mut socket, None, "Kitchen", "Living Room").unwrap();
         assert_eq!(status.recv_timeout(Duration::from_secs(3)).unwrap(), "live");
         link.push(1u16.to_le_bytes().to_vec());
         let mut pcm = [0; 2];
@@ -1120,7 +1334,7 @@ mod tests {
         let expected: Vec<_> = (n + 1..n + 5).collect();
         for n in &expected { link.push(n.to_le_bytes().to_vec()); }
         let mut socket = accept(&listener);
-        read_header(&mut socket, None).unwrap();
+        read_header(&mut socket, None, "Kitchen", "Living Room").unwrap();
         assert_eq!(status.recv_timeout(Duration::from_secs(3)).unwrap(), "live");
         drop(link);
         let mut bytes = Vec::new();
@@ -1144,7 +1358,7 @@ mod tests {
         assert_eq!(status.recv_timeout(RETRY + Duration::from_millis(500)).unwrap(), "live");
         assert!(started.elapsed() < RETRY + Duration::from_millis(500));
         let mut socket = accept(&listener);
-        read_header(&mut socket, None).unwrap();
+        read_header(&mut socket, None, "Kitchen", "Living Room").unwrap();
         drop(link);
         worker.join().unwrap();
     }
@@ -1154,7 +1368,7 @@ mod tests {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let (link, worker, status) = sender(listener.local_addr().unwrap().port());
         let mut socket = accept(&listener);
-        read_header(&mut socket, None).unwrap();
+        read_header(&mut socket, None, "Kitchen", "Living Room").unwrap();
         assert_eq!(status.recv_timeout(Duration::from_secs(3)).unwrap(), "live");
         let expected: Vec<_> = (0..150u16).flat_map(|n| n.to_le_bytes().repeat(FRAME)).collect();
         {
@@ -1175,7 +1389,7 @@ mod tests {
         assert_eq!(unsafe { libc::setsockopt(listener.as_raw_fd(), libc::SOL_SOCKET, libc::SO_RCVBUF, &size as *const _ as *const _, std::mem::size_of_val(&size) as _) }, 0);
         let (link, worker, status) = sender(listener.local_addr().unwrap().port());
         let mut socket = accept(&listener);
-        read_header(&mut socket, None).unwrap();
+        read_header(&mut socket, None, "Kitchen", "Living Room").unwrap();
         assert_eq!(status.recv_timeout(Duration::from_secs(3)).unwrap(), "live");
         // Far more than real PCM, so the stall outlasts the sender's 4 MB kernel buffer and its writes block.
         let (chunks, per_chunk) = (200u32, 64 * 1024u32);
@@ -1206,7 +1420,7 @@ mod tests {
         assert_eq!(unsafe { libc::setsockopt(listener.as_raw_fd(), libc::SOL_SOCKET, libc::SO_RCVBUF, &size as *const _ as *const _, std::mem::size_of_val(&size) as _) }, 0);
         let (link, worker, status) = sender(listener.local_addr().unwrap().port());
         let mut socket = accept(&listener);
-        read_header(&mut socket, None).unwrap();
+        read_header(&mut socket, None, "Kitchen", "Living Room").unwrap();
         assert_eq!(status.recv_timeout(Duration::from_secs(3)).unwrap(), "live");
         link.push(vec![1; 16 * 1024 * 1024]);
         until(|| link.queue.0.lock().unwrap().chunks.is_empty());
@@ -1258,7 +1472,7 @@ mod tests {
         let link = Link::new();
         let queue = link.queue.clone();
         let (status_tx, status_rx) = mpsc::channel();
-        let sender = thread::spawn(move || send_link(&peer(), addr.port(), None, queue, |s| { status_tx.send(s).unwrap(); }));
+        let sender = thread::spawn(move || send_link(&peer(), addr.port(), None, "Kitchen", queue, |s| { status_tx.send(s).unwrap(); }));
         assert_eq!(status_rx.recv_timeout(Duration::from_secs(3)).unwrap(), "live");
         until(|| !i.mixer.lock().unwrap().present().is_empty());
         let pcm = [1234i16, -2345, 32767, -32768];
