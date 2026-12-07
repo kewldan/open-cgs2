@@ -448,8 +448,7 @@ mod tests {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../device");
         let b = Bundle::load(Some(dir.to_str().unwrap())).unwrap();
         assert!(b.get("oem-start.sh").is_some() && b.get("open-cgs2/boot.sh").is_some());
-        let names: Vec<String> = b.components().into_iter().map(|(n, _)| n).collect();
-        assert!(names.contains(&"weather".to_string()) && names.contains(&"path".to_string()));
+        assert!(b.components().is_empty());
         assert_eq!(mode("open-cgs2/panel"), 0o755);
         assert_eq!(mode("open-cgs2/ui/qml/main.qml"), 0o644);
     }

@@ -370,7 +370,7 @@ mod tests {
     use super::*;
 
     pub fn ui() -> std::path::PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../device/open-cgs2/ui")
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/ui")
     }
 
     #[test]
