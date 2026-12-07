@@ -1,0 +1,15 @@
+singleton Theme 1.0 Theme.qml
+Label 1.0 Label.qml
+Surface 1.0 Surface.qml
+Button 1.0 Button.qml
+Toggle 1.0 Toggle.qml
+Slider 1.0 Slider.qml
+Segmented 1.0 Segmented.qml
+Chip 1.0 Chip.qml
+Reading 1.0 Reading.qml
+Ring 1.0 Ring.qml
+Sparkline 1.0 Sparkline.qml
+ListRow 1.0 ListRow.qml
+PageDots 1.0 PageDots.qml
+StatusBar 1.0 StatusBar.qml
+Dialog 1.0 Dialog.qml

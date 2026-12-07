@@ -8,7 +8,7 @@ Issues and pull requests are welcome. Keep pull requests small and about one thi
 |---|---|
 | `sensord/` | The sensor daemon (Rust). |
 | `panel/` | Screen power and brightness (Rust). |
-| `device/open-cgs2/ui/` | The screen (QML). |
+| `device/open-cgs2/ui/` | The screen: `qml/kit` for the component kit, `qml/screens` for the pages. |
 | `device/open-cgs2/*.sh`, `device/oem-start.sh` | Boot and supervision on the device. |
 | `adbd-auth/` | The key check preloaded into the firmware's adbd. |
 | `installer/` | `cgs2`, the installer. |

@@ -1,8 +1,8 @@
 # open-cgs2, stripped down
 
 Firmware for the **Qingping Air Monitor 2 (CGS2)** in Rust and QML, cut down from
-[open-cgs2](https://github.com/kiri11/open-cgs2) to a base to build on: the screen shows one page
-that says Hello world.
+[open-cgs2](https://github.com/kiri11/open-cgs2) to a base to build on: the screen is a small component kit and four demo
+pages made with it.
 
 What is left:
 
@@ -10,9 +10,31 @@ What is left:
   publishes the readings to Home Assistant over MQTT.
 - **`panel`** keeps the backlight: it follows the room's light, the power key switches the screen,
   and holding the key powers the device off.
-- **The screen** is a single QML page drawn by the firmware's own Qt.
+- **The screen** is QML drawn by the firmware's own Qt: the kit in `ui/qml/kit` and demo pages in
+  `ui/qml/screens`, swiped through left and right. On a device the readings are sensord's.
 - **No cloud,** ADB that accepts only your PC's key, SSH with keys only, and a fallback to the stock
   firmware after three failed boots.
+
+## The kit
+
+`ui/qml/kit` is a QML module: `import "kit"` from `ui/qml`, or `import "../kit"` from a folder
+next to it. `Theme` holds the colours, type, spacing and air-quality levels the rest take.
+
+| Item | |
+|---|---|
+| `Label` | Text in a role of the type scale (`display`, `number`, `headline`, `title`, `body`, `label`, `caption`) and a tone (`primary`, `muted`, `accent`). |
+| `Surface` | A rounded card, pressable if asked. |
+| `Button` | `filled`, `tonal`, `ghost` or `danger`. |
+| `Toggle`, `Slider`, `Segmented` | An on/off switch, a value in a range, one choice of a few. |
+| `Chip` | A pill with a dot, for a state or a level. |
+| `Reading` | A reading on a card with its unit and a bar in its level's colour. |
+| `Ring`, `Sparkline` | A gauge and a trend line, drawn on a Canvas only when their values change. |
+| `ListRow` | A settings row: title, subtitle and whatever goes on the right. |
+| `StatusBar`, `PageDots` | The time, Wi-Fi and battery; the page being shown. |
+| `Dialog` | A question over a dimmed screen. |
+
+The kit avoids what the PX30's Mali-G31 draws slowly: no shaders, `layer.enabled`, blurs or
+shadows, and nothing animates while nothing changes.
 
 ## Get started
 
