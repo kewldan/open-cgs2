@@ -1,7 +1,8 @@
 //! The screen's power and brightness on the CGS2, and the web requests the screen cannot make
-//! itself; the screen is QML that qmlscene draws.
+//! itself, and Wi-Fi for the screen's Wi-Fi pages; the screen is QML that qmlscene draws.
 mod fetch;
 mod screen;
+mod wifi;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -12,5 +13,6 @@ pub fn log(msg: impl std::fmt::Display) {
 
 fn main() {
     fetch::run();
+    wifi::run();
     screen::run();
 }

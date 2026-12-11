@@ -8,3 +8,4 @@ LocationError 1.0 LocationError.qml
 Screen 1.0 Screen.qml
 WiFiError 1.0 WiFiError.qml
 WiFiState 1.0 WiFiState.qml
+WiFiData 1.0 WiFiData.qml

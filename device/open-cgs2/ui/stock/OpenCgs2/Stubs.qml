@@ -26,21 +26,6 @@ QtObject {
         function syncRealTimeData() {}
         function requestMqttInfo() {}
     }
-    property QtObject wifiManager: QtObject {
-        property int state: WiFiState.ConnectedState
-        property bool wlanEnabled: true
-        property var wifiList: []
-        property var wifiConnection: ({ ssid: "", rssi: -50 })
-        property int rssiNum: 3
-        function refreshWiFi() {}
-        function reconnectNetwork() {}
-        function reconnectNetworkWithCache() {}
-        function getWiFiDataList() { return []; }
-        function connectWithPasswd(a, b) {}
-        function connectWithNetId(a) {}
-        function connectWithKeymgmt(a, b, c) {}
-        function forgetNetwork(a) {}
-    }
     property QtObject developerController: QtObject {
         property bool testMode: false
         property bool isAdbdServiceEnabled: true
