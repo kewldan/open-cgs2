@@ -18,7 +18,6 @@ StockMain {
     property LocationController locationController: LocationController {}
     property ScreenManager screenManager: ScreenManager {}
     property Stubs stubs: Stubs {}
-    property QtObject appController: stubs.appController
     property WifiManager wifiManager: WifiManager {}
     property RingtoneManager ringtoneManager: RingtoneManager {}
     property AlarmManager alarmManager: AlarmManager { ringtones: root.ringtoneManager }

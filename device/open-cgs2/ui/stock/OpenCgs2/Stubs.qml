@@ -1,41 +1,10 @@
 import QtQml 2.14
-import Qing.Snow 1.0
 
-// The rest of the stock app's objects, with nothing behind them yet.
+// The stock app's small helpers, and what is left of its objects with nothing behind them.
 QtObject {
-    property QtObject appController: QtObject {
-        property QtObject airmxApp: QtObject {
-            property int mode: Airmx.SmartMode
-            property int state: Airmx.UnconnectedState
-            property bool isPaired: false
-            property bool isPowerOn: false
-            property bool isDeviceOnline: false
-            property bool isHeaterOn: false
-            property int cadr: 0
-            property int silentTimer: 0
-            property int powerOnTimer: 0
-            property int heaterOnTimer: 0
-            property string png: ""
-            function removePair() {}
-        }
-        property var otherApp: ({})
-        property var miioApp: ({})
-        property var haierApp: ({})
-        property var jingdongApp: ({})
-        property var thirdAppList: []
-        function syncRealTimeData() {}
-        function requestMqttInfo() {}
-    }
+    // The keyboard's easter egg (a word typed in a text field) has nothing to start.
     property QtObject developerController: QtObject {
-        property bool testMode: false
-        property bool isAdbdServiceEnabled: true
-        function playAudio() {}
-        function uploadAllLogs() {}
         function startEggs() {}
-        function restoreTemperatureCompensation() {}
-        function recordAudio() {}
-        function enterTestMode() {}
-        function clearUselessFiles() {}
     }
     // The alert's page ("Open a window" is ours) tells it to stop the sound.
     property QtObject overLimitManager: QtObject {

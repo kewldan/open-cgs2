@@ -2,7 +2,7 @@
 
 /// Stock files not extracted: the translations, and the pages taken out of the settings (the
 /// language, the two Qingping apps, the triggered alerts, the system update, the grading standard,
-/// the units and the private cloud) with their pictures.
+/// the units, the private cloud, the automations and the developer options) with their pictures.
 pub const DROP: &[&str] = &[
     "LANG_",
     "Modules/Language/",
@@ -24,6 +24,11 @@ pub const DROP: &[&str] = &[
     "setting/icon/standard.png",
     "setting/icon/unit.png",
     "Modules/ThirdMQTT/",
+    "Modules/Automation/",
+    "Modules/Developer/",
+    "Main/Views/AirMX/",
+    "setting/icon/automation.png",
+    "setting/icon/airmx.png",
     "setting/icon/private.png",
 ];
 
@@ -382,6 +387,109 @@ import "qrc:/OpenCgs2"
                 onClicked: gotoPage("qrc:/Modules/ThirdMQTT/ThirdMqttPage.qml")
 //                visible: global.thirdMqttList.length > 0
             }
+"#,
+        "",
+    ),
+    // Settings without the automations (AIRMX and the Mi, Qingping, Haier and JD apps' devices)
+    // and the developer options (test sounds, log upload, a factory test mode), which all needed
+    // the stock app's C++; the About page's hidden taps to the last two go as well. Their pages
+    // are in DROP.
+    (
+        "Setting/SettingMenu.qml",
+        r#"            /* AIRMX */
+            SettingItem {
+                icon: "qrc:/setting/icon/automation.png"
+                name: qsTr("AIRMX")
+                onClicked: gotoPage("qrc:/Modules/Automation/Airmx/AirmxPage.qml")
+                visible: global.product === Global.PROD_AIRMX
+            }
+"#,
+        "",
+    ),
+    (
+        "Setting/SettingMenu.qml",
+        r#"            /* 智能设备 */
+            SettingItem {
+                icon: "qrc:/setting/icon/automation.png"
+                name: qsTr("Automation")
+                onClicked: gotoPage("qrc:/Modules/Automation/AutomationPage.qml")
+                visible: global.product !== Global.PROD_AIRMX && global.product !== Global.PROD_VELUX
+            }
+"#,
+        "",
+    ),
+    (
+        "Setting/SettingMenu.qml",
+        r#"            /* 开发者模式 */
+            SettingItem {
+                icon: "qrc:/setting/icon/reset.png"
+                name: qsTr("Developer Options")
+                visible: false
+                onClicked: gotoPage("qrc:/Modules/Developer/DeveloperPage.qml")
+            }
+"#,
+        "",
+    ),
+    (
+        "Modules/About/AboutPage.qml",
+        r#"import "../Developer"
+"#,
+        "",
+    ),
+    (
+        "Modules/About/AboutPage.qml",
+        r#"                        if (count > 5) {
+                            count = 0
+                            if (model.index === 0) {
+                                console.log("Open Developer")
+                                mainStackView.push(developerPage)
+                            } else if (model.index === 3 || model.index === 2) {
+                                // 第三个或第四个
+                                console.log("Open Text Mode")
+                                mainStackView.push(testPage)
+                            }
+                        }
+"#,
+        "",
+    ),
+    (
+        "Modules/About/AboutPage.qml",
+        r#"    Component {
+        id: developerPage
+        DeveloperPage {
+            onExited: control.mainStackView.pop(null)
+        }
+    }
+"#,
+        "",
+    ),
+    (
+        "Modules/About/AboutPage.qml",
+        r#"    Component {
+        id: testPage
+        TestMode {
+            onExited: control.mainStackView.pop(null)
+        }
+    }
+"#,
+        "",
+    ),
+    // and the settings no longer open them on start in a test mode.
+    (
+        "Setting/SettingPage.qml",
+        r#"    Component.onCompleted: {
+        const testMode = developerController.testMode
+        if (testMode) {
+            console.log("test_mode", testMode)
+            if (testMode === 'developer') {
+                loader.source = "../Modules/Developer/DeveloperPage.qml"
+                developerController.testMode = ""
+            } else {
+                loader.source = "../Modules/Developer/TestMode.qml"
+            }
+            stackView.push(loader)
+        }
+    }
 "#,
         "",
     ),
