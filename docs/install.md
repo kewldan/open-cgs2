@@ -60,7 +60,8 @@ one if there is none.
 Every stock file is copied to `/userdata/open-cgs2/orig/` before its first change, and `cgs2
 uninstall` puts them back.
 
-The stock app, its watchdog, the Mi Home client and the noise sampler do not run in open-cgs2 mode.
+The stock app, its watchdog, the Mi Home client and the stock noise sampler do not run in open-cgs2
+mode (`sensord` measures the sound level itself).
 `dropbear` runs with password logins off; add a key with `--ssh-key` (the stock `dropbear` allows
 root logins with a published password).
 

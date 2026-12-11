@@ -41,7 +41,13 @@ QtObject {
         bounds: [50, 150, 250, 350]
         levelNames: ["Excellent", "Good", "Slightly polluted", "Moderately polluted", "Heavily polluted"]
     }
-    property Sensor airNoise: Sensor { airType: Global.AIR_NOISE; name: "Noise"; unitString: "dB" }
+    // Sound level from sensord's microphone sampler. The stock app has no levels for it; these are
+    // the usual indoor bands (WHO: under 35-40 dB for rest, 55 dB annoys).
+    property Sensor airNoise: Sensor {
+        airType: Global.AIR_NOISE; name: "Noise"; unitString: "dB"
+        bounds: [40, 55, 70]
+        levelNames: ["Quiet", "Moderate", "Noisy", "Very noisy"]
+    }
     // The CGS2 has neither a barometer nor a PMV estimate: the stock app leaves these null, which
     // hides the second reading on the main card.
     property Sensor airPOA: null
@@ -190,6 +196,7 @@ QtObject {
         airTVOC.initializing = r.tvoc === null;
         airPM25.rawValue = r.pm25;
         airPM10.rawValue = r.pm10;
+        airNoise.rawValue = r.noise;
     }
 
     property Timer poll: Timer {

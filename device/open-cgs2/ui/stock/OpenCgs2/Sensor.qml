@@ -26,7 +26,12 @@ QtObject {
     readonly property color evalutionColor: colorFor(rawValue)
     readonly property color color: evalutionColor
     readonly property var evalutionValueList: bounds
-    readonly property var evalutionDataList: levelNames
+    // The About pages colour each level's bar from these and pick out the current one by comparing
+    // its colour with evalutionColor using ===, so each is a color value equal to the one a string
+    // gives (a string never equals a color, and Qt.lighter's trip through HSV shifts some).
+    readonly property var evalutionDataList: levelNames.map(function(n, i) {
+        return { description: n, color: exactColor(levelColors[Math.min(i, levelColors.length - 1)]) };
+    })
     readonly property string evalutionDescription: level < 0 || level >= levelNames.length ? "" : levelNames[level]
     readonly property var realRawValue: rawValue
     readonly property var realRawValue2: null
@@ -41,6 +46,10 @@ QtObject {
         if (v === null || v === undefined || isNaN(v) || bounds.length === 0)
             return "#ffffff";
         return levelColors[levelOf(v)];
+    }
+    function exactColor(hex) {
+        var n = parseInt(hex.slice(1), 16);
+        return Qt.rgba((n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255, 1);
     }
     function format(v) { return Number(v).toFixed(decimals); }
 }

@@ -24,7 +24,7 @@ daemon (`sensord`). The installer writes it; `cgs2 config HOST` asks again, and
 
 | Key | |
 |---|---|
-| `mqtt.host`, `port` (1883, or 8883 with `tls`), `username`, `password`, `tls`, `ca` | The broker Home Assistant's MQTT integration uses. `sensord` publishes the readings there with MQTT discovery: temperature, humidity, CO₂, eTVOC, PM2.5, PM10, illuminance, battery and charging, every `mqtt.interval` seconds (15). `mqtt.discovery_prefix` is `homeassistant` by default. `tls: true` connects with TLS, so the password is not sent in the clear; `ca` is a PEM file of the CA for a broker with its own certificate. |
+| `mqtt.host`, `port` (1883, or 8883 with `tls`), `username`, `password`, `tls`, `ca` | The broker Home Assistant's MQTT integration uses. `sensord` publishes the readings there with MQTT discovery: temperature, humidity, CO₂, eTVOC, PM2.5, PM10, illuminance, noise, battery and charging, every `mqtt.interval` seconds (15). `mqtt.discovery_prefix` is `homeassistant` by default. `tls: true` connects with TLS, so the password is not sent in the clear; `ca` is a PEM file of the CA for a broker with its own certificate. |
 
 Without `mqtt`, Home Assistant gets no readings.
 

@@ -9,6 +9,7 @@ mod hourly;
 mod i2c;
 mod models;
 mod mqtt;
+mod noise;
 mod pm;
 mod sensors;
 mod trh;
@@ -195,6 +196,8 @@ pub struct Readings {
     pub co2: Option<i32>,
     pub voc: Option<i32>,
     pub light: Option<i32>,
+    /// Sound level in dB, from the microphone.
+    pub noise: Option<i32>,
     pub pm: Option<pm::Reading>,
     /// The particulate sensor's state as the screen shows it ("on", "warming", "off", ...).
     pub pm_state: &'static str,
@@ -377,6 +380,7 @@ pub fn status(r: &Readings, bat: &trh::Battery) -> Value {
         "illuminance": r.light,
         "pm25": r.pm.as_ref().map(|p| p.pm25),
         "pm10": r.pm.as_ref().map(|p| p.pm10),
+        "noise": r.noise,
         "battery": reported_capacity(bat.capacity),
         "charging": bat.charging(),
     })
@@ -461,6 +465,10 @@ fn main() {
     {
         let shared = shared.clone();
         thread::spawn(move || ha::run(shared));
+    }
+    {
+        let shared = shared.clone();
+        thread::spawn(move || noise::run(shared));
     }
     let start = Instant::now();
     let mut shown = String::new();

@@ -47,6 +47,11 @@ SCD40 when it has had no sample for 15 seconds and reports CO₂ between 400 and
 reading is ten times the OPT3004's datasheet lux, as the stock driver reported it (presumably for
 its window); the backlight curve is on that scale.
 
+The sound level comes from the microphone, measured as the stock sampler
+(`/qingping/bin/analyze_noise.sh`) did: `arecord` at 22.05 kHz mono, the loudest 50 ms RMS of each
+half second in dBFS, and Qingping's cubic curve from there to dB. `sensord` runs `arecord` itself
+and restarts it if it stops; there is no shell sampler and no `sox`.
+
 ### Temperature and humidity
 
 Temperature is corrected for the case's own heat with the stock app's models, read from the

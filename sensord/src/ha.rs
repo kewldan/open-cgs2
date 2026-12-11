@@ -15,7 +15,7 @@ const VERSION: &str = match option_env!("OPEN_CGS2_VERSION") {
 };
 
 /// Entity key, the reading in the state message, name, unit and device class.
-const SENSORS: [(&str, &str, &str, Option<&str>, Option<&str>); 8] = [
+const SENSORS: [(&str, &str, &str, Option<&str>, Option<&str>); 9] = [
     ("temperature", "temperature", "Temperature", Some("°C"), Some("temperature")),
     ("humidity", "humidity", "Humidity", Some("%"), Some("humidity")),
     ("co2", "co2", "CO2", Some("ppm"), Some("carbon_dioxide")),
@@ -23,6 +23,7 @@ const SENSORS: [(&str, &str, &str, Option<&str>, Option<&str>); 8] = [
     ("pm25", "pm25", "PM2.5", Some("µg/m³"), Some("pm25")),
     ("pm10", "pm10", "PM10", Some("µg/m³"), Some("pm10")),
     ("illuminance", "illuminance", "Illuminance", Some("lx"), Some("illuminance")),
+    ("noise", "noise", "Noise", Some("dB"), Some("sound_pressure")),
     ("battery", "battery", "Battery", Some("%"), Some("battery")),
 ];
 
@@ -160,13 +161,13 @@ mod tests {
         let mut b = Broker::load(&config).unwrap();
         b.id = "000000000001".into();
         let d = b.discovery();
-        assert_eq!(d.len(), 9);
+        assert_eq!(d.len(), 10);
         let (topic, co2) = &d[2];
         assert_eq!(topic, "homeassistant/sensor/open_cgs2_000000000001_co2/config");
         assert_eq!(co2["default_entity_id"], "sensor.living_room_co2");
         assert_eq!(co2["value_template"], "{{ value_json.co2 }}");
         assert_eq!(co2["device"]["suggested_area"], "Living Room");
-        assert_eq!(d[8].1["default_entity_id"], "binary_sensor.living_room_charging");
+        assert_eq!(d[9].1["default_entity_id"], "binary_sensor.living_room_charging");
         assert!(Broker::load(&json!({})).is_none());
     }
 }
