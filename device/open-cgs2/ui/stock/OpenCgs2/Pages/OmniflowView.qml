@@ -7,15 +7,18 @@ import "../cache.js" as Cache
 // money and orders of the dashboard's window. The answers come from panel's fetcher
 // (/run/open-cgs2/fetch), set up in /userdata/open-cgs2/fetch.json under these names:
 //   omniflow_ready      GET https://HOST/readyz (public), or /healthz where only that is exposed
-//                       (up or down, without the dependencies)
+//                       (up or down and the version, without the dependencies)
+//   omniflow_health     GET https://HOST/v1/admin/overview/health, "Authorization": "Bearer oft_…"
+//                       (the dependencies; a named token with system.read only)
 //   remnawave           GET https://PANEL/api/system/stats, "Authorization": "Bearer API_TOKEN"
-//   omniflow_dashboard  GET https://HOST/v1/panel/overview/dashboard, "Cookie": "__Host-omniflow_admin=…"
+//   omniflow_dashboard  GET https://HOST/v1/admin/overview/dashboard, the same token
 Item {
     id: page
     implicitWidth: 720
     implicitHeight: 720
 
     property var ready: null
+    property var health: null
     property var stats: null
     property var dashboard: null
 
@@ -39,20 +42,25 @@ Item {
     // restart) keeps what was there.
     function refresh() {
         read("omniflow_ready", function(v) { if (v) ready = v; remember(); });
+        read("omniflow_health", function(v) { if (v && v.dependencies) health = v; });
         read("remnawave", function(v) { if (v) stats = v; });
         read("omniflow_dashboard", function(v) { if (v) dashboard = v; });
     }
     function remember() {
         if (ready || stats || dashboard)
-            Cache.save("omniflow", { ready: ready, stats: stats, dashboard: dashboard }, 300000);
+            Cache.save("omniflow", { ready: ready, health: health, stats: stats, dashboard: dashboard }, 300000);
     }
     Component.onCompleted: Cache.load("omniflow", function(v) {
         ready = ready || v.ready;
+        health = health || v.health;
         stats = stats || v.stats;
         dashboard = dashboard || v.dashboard;
     })
 
-    readonly property string state: !ready ? "unknown" : ready.status === "ready" || ready.status === "ok" ? "up" : "degraded"
+    // The dependencies: from the token's health answer, else from /readyz where it is public.
+    readonly property var checks: health ? health.dependencies : ready && ready.checks ? ready.checks : null
+    readonly property string state: health ? (health.healthy ? "up" : "degraded")
+        : !ready ? "unknown" : ready.status === "ready" || ready.status === "ok" ? "up" : "degraded"
     readonly property color stateColor: state === "up" ? "#00d55b" : state === "degraded" ? "#ff4b4b" : "#888888"
     readonly property var online: {
         var r = stats && stats.response ? stats.response : stats;
@@ -149,7 +157,7 @@ Item {
             y: 84
             font.pixelSize: 24
             opacity: 0.6
-            visible: !!page.ready && !page.ready.checks
+            visible: !!page.ready && !page.checks
             text: !page.ready ? "" : (page.ready.status === "ok" ? "API alive" : "API: " + page.ready.status)
                   + (page.ready.version ? "   ·   " + page.ready.version : "")
         }
@@ -159,7 +167,7 @@ Item {
             width: 612
             spacing: 12
             Repeater {
-                model: page.ready && page.ready.checks ? page.ready.checks : []
+                model: page.checks || []
                 delegate: Rectangle {
                     width: label.implicitWidth + 28
                     height: 44
@@ -229,17 +237,28 @@ Item {
                 text: "Revenue" + (page.window ? " · " + page.window : "")
             }
             QNumber {
+                id: revenueNumber
                 x: 20
                 y: 52
                 font.pixelSize: 64
                 text: page.revenue ? page.group(page.revenue.paidMinor / 100) : "--"
+            }
+            // The currency's sign in the text font (the number font has digits only).
+            QText {
+                anchors.left: revenueNumber.right
+                anchors.leftMargin: 8
+                anchors.baseline: revenueNumber.baseline
+                font.pixelSize: 44
+                visible: !!page.revenue
+                text: !page.revenue ? "" : ({ RUB: "₽", USD: "$", EUR: "€" })[page.revenue.currency] || page.revenue.currency
             }
             QText {
                 x: 20
                 y: 120
                 font.pixelSize: 22
                 opacity: 0.45
-                text: page.revenue ? page.revenue.currency : "set up omniflow_dashboard"
+                visible: !page.revenue
+                text: "set up omniflow_dashboard"
             }
         }
         Item {
