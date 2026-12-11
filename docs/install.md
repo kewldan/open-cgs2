@@ -61,8 +61,8 @@ stays in `/opt/open-cgs2.prev`.
 | `update-from` | `OWNER/REPO TAG` to update from instead of the release the files came from, or `off`. |
 | `update-bad` | Versions that failed, one a line; delete a line to allow that version again. |
 
-Pushes to `main` make the dated releases; pushes to `personal` replace the files of the `personal`
-release, so a device with `kewldan/open-cgs2 personal` in `update-from` follows that branch.
+Pushes to `main` make the dated releases; pushes to `personal` replace the files of the
+`personal-latest` release, which a device installed from it follows.
 
 The installer keeps its ADB key in `~/.android/adbkey`, the same file Google's adb uses, and makes
 one if there is none.
