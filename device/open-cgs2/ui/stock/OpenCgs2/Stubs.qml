@@ -19,8 +19,6 @@ QtObject {
             function removePair() {}
         }
         property var otherApp: ({})
-        property var qingpingApp: ({})
-        property var qingpingIoTApp: ({})
         property var miioApp: ({})
         property var haierApp: ({})
         property var jingdongApp: ({})
@@ -43,17 +41,6 @@ QtObject {
         function connectWithKeymgmt(a, b, c) {}
         function forgetNetwork(a) {}
     }
-    property QtObject updateController: QtObject {
-        property bool isNeedUpgrade: false
-        property bool isNeedNotification: false
-        property int state: UpdateState.CheckedState
-        property var newFirmware: ({})
-        property int downloadProgress: 0
-        property string currentVersion: "open-cgs2"
-        function checkUpdate() {}
-        function updateNow() {}
-        function ignoreVersion() {}
-    }
     property QtObject developerController: QtObject {
         property bool testMode: false
         property bool isAdbdServiceEnabled: true
@@ -65,13 +52,9 @@ QtObject {
         function enterTestMode() {}
         function clearUselessFiles() {}
     }
+    // The alert's page ("Open a window" is ours) tells it to stop the sound.
     property QtObject overLimitManager: QtObject {
-        property int noSoundTimer: 0
-        property int scenesCount: 0
-        property var scenes: []
         function stopPlay() {}
-        function updateScene(s) {}
-        function removeScene(s) {}
     }
     property QtObject batteryManager: QtObject {
         property bool isShowBatteryPrecentage: true

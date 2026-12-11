@@ -7,12 +7,7 @@ QtObject {
     property int language: Global.LANG_US
     property int product: Global.PROD_STANDARD
     property int serverType: Global.PRODUCTTION_SERVER
-    property int standard: Global.STANDARD_EU
     property int temperatureUnit: Global.CelUnit
-    property string temperatureUnitString: "°C"
-    property int tvocUnit: Global.IndexUnit
-    property string tvocUnitString: "index"
-    property bool isShowAppView: false
     // The summary (clock, weather, readings) first: the view shows the page after its current one.
     property int currentMainPageIndex: 0
     property bool is24HModel: true

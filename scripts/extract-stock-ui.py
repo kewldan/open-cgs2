@@ -101,8 +101,18 @@ def stock_files(elf):
         out += got
     return out
 
-# Stock files not extracted: the translations, the language page and its pictures.
-DROP = ("LANG_", "Modules/Language/")
+# Stock files not extracted: the translations, and the pages taken out of the settings (the
+# language, the two Qingping apps, the triggered alerts, the system update, the grading standard and
+# the units) with their pictures.
+DROP = ("LANG_", "Modules/Language/", "Modules/QingpingApp/", "Main/Views/App/", "Modules/OverLimit/",
+        "Modules/SystemUpdate/", "Modules/Standard/", "Modules/Units/", "modules/automation/qingping",
+        "modules/overlimit/", "modules/systemUpdate/", "main/label/qingping_iot_app.png",
+        "main/label/airmx_app.png", "setting/icon/qingpingApp.png", "setting/icon/qingpingIoTApp.png",
+        "setting/icon/overlimit.png", "setting/icon/upgrade.png", "setting/icon/standard.png",
+        "setting/icon/unit.png")
+# Extracted all the same: the alert itself, which our "Open a window" shows, and a picture the
+# readings' offsets borrow.
+KEEP = ("Modules/OverLimit/OverLimitTrigger.qml", "modules/overlimit/delete.png")
 
 # The summary's lower row: indoor humidity, CO2 and temperature, one reading a card, in place of
 # the outdoor AQI, the UV index and the no-driving day (a Beijing rule).
@@ -219,6 +229,122 @@ PATCHES = [
                 onClicked: gotoPage("qrc:/Modules/Language/LanguagePage.qml")
             }
 """, b""),
+    # Settings without what open-cgs2 has nothing behind: the two Qingping apps, the triggered
+    # alerts, the system update, the grading standard and the units. Their pages are in DROP.
+    ("Setting/SettingMenu.qml",
+     b"""            /* Qingping + */
+            SettingItem {
+                icon: "qrc:/setting/icon/qingpingApp.png"
+                name: qsTr("Qingping+ App")
+                onClicked: gotoPage("qrc:/Modules/QingpingApp/QingpingAppPage.qml")
+                visible: global.product !== Global.PROD_AIRMX && global.product !== Global.PROD_VELUX
+            }
+            /* Qingping IoT */
+            SettingItem {
+                icon: "qrc:/setting/icon/qingpingIoTApp.png"
+                name: qsTr("Qingping IoT App")
+                onClicked: gotoPage("qrc:/Modules/QingpingApp/QingpingIoTAppPage.qml")
+                visible: global.product !== Global.PROD_AIRMX && global.product !== Global.PROD_VELUX
+            }
+
+""", b""),
+    ("Setting/SettingMenu.qml",
+     b"""            /*\xe8\xb6\x85\xe9\x99\x90\xe6\x8f\x90\xe9\x86\x92*/
+            SettingItem {
+                icon: "qrc:/setting/icon/overlimit.png"
+                name: qsTr("Triggered Alert")
+                onClicked: gotoPage("qrc:/Modules/OverLimit/OverLimitPage.qml")
+            }
+
+            /* \xe6\x9b\xb4\xe6\x96\xb0\xe5\x8d\x87\xe7\xba\xa7 */
+            SettingItem {
+                icon: "qrc:/setting/icon/upgrade.png"
+                name: qsTr("System update")
+                onClicked: gotoPage("qrc:/Modules/SystemUpdate/SystemUpdatePage.qml")
+                tipVisible: updateController.isNeedUpgrade
+            }
+""", b""),
+    ("Setting/SettingMenu.qml",
+     b"""            /* \xe4\xbc\xa0\xe6\x84\x9f\xe5\x99\xa8\xe6\xa0\x87\xe5\x87\x86 */
+            SettingItem {
+                icon: "qrc:/setting/icon/standard.png"
+                name: qsTr("Standard")
+                onClicked: gotoPage("qrc:/Modules/Standard/StandardPage.qml")
+            }
+            /* \xe5\x8d\x95\xe4\xbd\x8d\xe9\x85\x8d\xe7\xbd\xae */
+            SettingItem {
+                icon: "qrc:/setting/icon/unit.png"
+                name: qsTr("Units")
+                onClicked: gotoPage("qrc:/Modules/Units/UnitsPage.qml")
+            }
+""", b""),
+    # With the system update's page goes the bar that offers one,
+    ("Main/MainPage.qml",
+     b"""            NotificationBar {
+                y: 20
+                z: 10
+                text: qsTr("Firmware update available")
+                visible: updateController.isNeedNotification
+                onClosed: {
+                    console.log("\xe5\xbf\xbd\xe7\x95\xa5\xe6\x96\xb0\xe5\x9b\xba\xe4\xbb\xb6")
+                    updateController.ignoreVersion()
+                }
+                onConfirmed: openPage("qrc:/Modules/SystemUpdate/SystemUpdatePage.qml")
+            }
+
+""", b""),
+    # with the Qingping+ page the main page that advertises it (the stock app hides it once the
+    # device is paired),
+    ("Main/MainPage.qml",
+     b"""                    ListElement {
+                        name: "appView"
+                        source: "qrc:/Main/Views/App/AppView.qml"
+                    }
+                    Component.onCompleted: {
+                        if (!global.isShowAppView || (global.product === Global.PROD_HAIER)) {
+                            removePage("appView");
+                        }
+""",
+     b"""                    Component.onCompleted: {
+"""),
+    ("Main/MainPage.qml",
+     b"""    Connections {
+        target: global
+        function onIsShowAppViewChanged() {
+            if (!global.isShowAppView) {
+                removePage("appView")
+            }
+        }
+    }
+""", b""),
+    # and with the grading standard's page the line that names the standard, and opens the page, on
+    # the readings' About pages.
+    ("Qing/Frames/QAboutPage.qml",
+     b"""            Item {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredWidth: 660
+                Layout.preferredHeight: 30
+                visible: control.standardVisable
+                Row {
+                    anchors.fill: parent
+                    spacing: 5
+                    QText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        font.weight: Font.Light
+                        text: global.standard === Global.STANDARD_US ? qsTr("US Standard") : global.standard === Global.STANDARD_EU ? qsTr("EU Standard") : qsTr("China Standard")
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -20
+                            onClicked: openPage("qrc:/Modules/Standard/StandardPage.qml")
+                        }
+                    }
+                    Image {
+                        anchors.verticalCenter: parent.verticalCenter
+                        source: "qrc:/common/enter.png"
+                    }
+                }
+            }
+""", b""),
 ]
 
 
@@ -250,7 +376,7 @@ def main():
     url = args.url or "file://" + os.path.abspath(args.outdir) + "/"
     out = []
     for path, raw in got:
-        if path.startswith(DROP):
+        if path.startswith(DROP) and path not in KEEP:
             continue
         raw = patch(path, raw)
         if path.endswith((".qml", ".js")):
