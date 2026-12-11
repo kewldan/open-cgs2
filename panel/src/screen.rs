@@ -9,7 +9,7 @@ use crate::log;
 use serde_json::Value;
 use std::io::Read;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -30,6 +30,9 @@ const EVENT_SIZE: usize = std::mem::size_of::<libc::timeval>() + 8;
 const LONG_PRESS: Duration = Duration::from_millis(1500);
 const RAMP_TICK: Duration = Duration::from_millis(30);
 const RAMP_STEP: i32 = 3;
+/// How long the touch reader rests after a read: only the time of the last touch matters, and a
+/// finger on the screen sends over a hundred packets a second while the screen is busy drawing.
+const TOUCH_REST: Duration = Duration::from_millis(250);
 
 /// The last touch or key press.
 static ACTIVE: Mutex<Option<Instant>> = Mutex::new(None);
@@ -142,47 +145,72 @@ fn power_off() {
     }
 }
 
-/// Calls `f` with each input event's type, code and value.
-fn watch(path: &str, mut f: impl FnMut(u16, u16, i32)) {
+/// Calls `f` with each input event's type, code and value, taking all that wait in one read and
+/// resting for `rest` after it (what the kernel's queue cannot hold meanwhile is dropped).
+fn watch(path: &str, rest: Duration, mut f: impl FnMut(u16, u16, i32)) {
     let mut dev = match std::fs::File::open(path) {
         Ok(f) => f,
         Err(e) => return log(format!("{path}: {e}")),
     };
-    let mut ev = [0u8; EVENT_SIZE];
-    while dev.read_exact(&mut ev).is_ok() {
-        let at = EVENT_SIZE - 8;
-        let kind = u16::from_ne_bytes([ev[at], ev[at + 1]]);
-        let code = u16::from_ne_bytes([ev[at + 2], ev[at + 3]]);
-        let value = i32::from_ne_bytes([ev[at + 4], ev[at + 5], ev[at + 6], ev[at + 7]]);
-        f(kind, code, value);
+    let mut events = [0u8; EVENT_SIZE * 256];
+    loop {
+        let n = match dev.read(&mut events) {
+            Ok(n) if n >= EVENT_SIZE => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            _ => break,
+        };
+        for ev in events[..n].chunks_exact(EVENT_SIZE) {
+            let at = EVENT_SIZE - 8;
+            let kind = u16::from_ne_bytes([ev[at], ev[at + 1]]);
+            let code = u16::from_ne_bytes([ev[at + 2], ev[at + 3]]);
+            let value = i32::from_ne_bytes([ev[at + 4], ev[at + 5], ev[at + 6], ev[at + 7]]);
+            f(kind, code, value);
+        }
+        thread::sleep(rest);
     }
     log(format!("{path}: reader stopped"));
 }
 
 /// Short presses switch the screen; a 1.5 s hold lights it, or powers off if lit.
 fn watch_key() {
-    let down: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
+    let down: Arc<(Mutex<Option<Instant>>, Condvar)> = Arc::default();
     {
         let down = down.clone();
-        thread::spawn(move || loop {
-            thread::sleep(Duration::from_millis(50));
-            let held = down.lock().unwrap().is_some_and(|t| t.elapsed() >= LONG_PRESS);
-            if held {
-                *down.lock().unwrap() = None;
+        // Asleep until a press, and then until the press has lasted LONG_PRESS or a newer one came.
+        thread::spawn(move || {
+            let (down, pressed) = &*down;
+            let mut since = down.lock().unwrap();
+            loop {
+                let Some(t) = *since else {
+                    since = pressed.wait(since).unwrap();
+                    continue;
+                };
+                let left = LONG_PRESS.saturating_sub(t.elapsed());
+                if !left.is_zero() {
+                    since = pressed.wait_timeout(since, left).unwrap().0;
+                    continue;
+                }
+                *since = None;
+                drop(since);
                 if lit() == Some(true) {
                     power_off();
                 } else {
                     set(true, "power key held");
                 }
+                since = down.lock().unwrap();
             }
         });
     }
-    watch(POWER_KEY, |kind, code, value| {
+    watch(POWER_KEY, Duration::ZERO, |kind, code, value| {
         if kind != EV_KEY || code != KEY_POWER {
             return;
         }
+        let (down, pressed) = &*down;
         match value {
-            1 => *down.lock().unwrap() = Some(Instant::now()),
+            1 => {
+                *down.lock().unwrap() = Some(Instant::now());
+                pressed.notify_one();
+            }
             0 if down.lock().unwrap().take().is_some() => {
                 if let Some(l) = lit() {
                     set(!l, "power key");
@@ -226,7 +254,7 @@ fn room() -> (Option<i32>, Option<bool>) {
 
 pub fn run() {
     thread::spawn(watch_key);
-    thread::spawn(|| watch(TOUCH, |_, _, _| active()));
+    thread::spawn(|| watch(TOUCH, TOUCH_REST, |_, _, _| active()));
     let uptime: f64 = std::fs::read_to_string("/proc/uptime").ok().and_then(|u| u.split_whitespace().next()?.parse().ok()).unwrap_or(0.0);
     if uptime < 180.0 {
         set(true, "boot");
@@ -239,7 +267,8 @@ pub fn run() {
     let mut charging = None;
     let mut next = Instant::now();
     loop {
-        thread::sleep(RAMP_TICK);
+        // Asleep until the next second's look around, unless the backlight is on its way to a level.
+        thread::sleep(if target.is_some() { RAMP_TICK } else { next.saturating_duration_since(Instant::now()) });
         if let Some(t) = target {
             let current = LEVEL.load(Ordering::Relaxed) as i32;
             let step = if t > current { RAMP_STEP } else { -RAMP_STEP };
