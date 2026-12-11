@@ -48,9 +48,12 @@ reading is ten times the OPT3004's datasheet lux, as the stock driver reported i
 its window); the backlight curve is on that scale.
 
 The sound level comes from the microphone, measured as the stock sampler
-(`/qingping/bin/analyze_noise.sh`) did: `arecord` at 22.05 kHz mono, the loudest 50 ms RMS of each
-half second in dBFS, and Qingping's cubic curve from there to dB. `sensord` runs `arecord` itself
-and restarts it if it stops; there is no shell sampler and no `sox`.
+(`/qingping/bin/analyze_noise.sh`) did: the loudest 50 ms RMS of each half second in dBFS, and
+Qingping's cubic curve from there to dB. `sensord` runs `arecord` itself and restarts it if it
+stops; there is no shell sampler and no `sox`. The stock sampler recorded ALSA's `default` at
+22.05 kHz mono, whose resampling took 13% of a core; `sensord` records the codec's own four
+channels at 48 kHz (under 2%) and takes the main microphone from them, which reads within 1 dB of
+the stock way.
 
 ### Temperature and humidity
 
