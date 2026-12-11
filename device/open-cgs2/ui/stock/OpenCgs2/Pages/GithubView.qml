@@ -202,7 +202,7 @@ Item {
                     radius: 15
                     color: page.stateColor(modelData.state)
                     SequentialAnimation on opacity {
-                        running: modelData.state === "running"
+                        running: modelData.state === "running" && page.visible
                         loops: Animation.Infinite
                         NumberAnimation { to: 0.3; duration: 700; easing.type: Easing.InOutQuad }
                         NumberAnimation { to: 1; duration: 700; easing.type: Easing.InOutQuad }

@@ -102,7 +102,7 @@ Item {
     function run(t) {
         ticker.stop();
         position = t.progress;
-        if (t.playing && t.duration > t.progress) {
+        if (visible && t.playing && t.duration > t.progress) {
             ticker.from = t.progress;
             ticker.to = t.duration;
             ticker.duration = t.duration - t.progress;
@@ -141,9 +141,12 @@ Item {
         interval: 500
         onTriggered: page.poll()
     }
+    // Off the screen nothing asks and the progress stands still (it would redraw the window 60
+    // times a second from behind another page); the page asks again as it slides in.
+    onVisibleChanged: if (!visible) ticker.stop()
     Timer {
         interval: 4000
-        running: page.config !== null
+        running: page.config !== null && page.visible
         repeat: true
         triggeredOnStart: true
         onTriggered: page.poll()

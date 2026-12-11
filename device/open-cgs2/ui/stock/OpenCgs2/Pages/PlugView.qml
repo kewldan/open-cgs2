@@ -41,9 +41,10 @@ Item {
         x.send();
     }
 
+    // Only while the page is on the screen; the first answer comes as it slides in.
     Timer {
         interval: 500
-        running: true
+        running: page.visible
         repeat: true
         triggeredOnStart: true
         onTriggered: page.poll()

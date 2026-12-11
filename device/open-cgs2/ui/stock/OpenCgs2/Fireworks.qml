@@ -15,6 +15,8 @@ Item {
     property int year: new Date().getFullYear()
     readonly property bool playing: forced || festive
     property bool festive: false
+    // The last two minutes of the year, when the clock is watched closely for the countdown.
+    property bool eve: false
     visible: opacity > 0
     opacity: (playing || countdown > 0) && !dismissed ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: 600; easing.type: Easing.InOutQuad } }
@@ -26,13 +28,16 @@ Item {
         var m = now.getMonth(), d = now.getDate(), h = now.getHours(), min = now.getMinutes(), s = now.getSeconds();
         countdown = m === 11 && d === 31 && h === 23 && min === 59 && s >= 50 ? 60 - s : 0;
         festive = m === 0 && d === 1 && h === 0 && min < 15;
+        eve = m === 11 && d === 31 && h === 23 && min >= 58;
         year = festive || forced ? now.getFullYear() + (m === 11 ? 1 : 0) : now.getFullYear() + 1;
         if (!festive && countdown === 0 && !forced)
             dismissed = false;
     }
 
+    // Four times a second only around the show; the rest of the year a look every 20 s is enough
+    // to notice the eve in time.
     Timer {
-        interval: 250
+        interval: show.eve || show.playing ? 250 : 20000
         running: true
         repeat: true
         triggeredOnStart: true

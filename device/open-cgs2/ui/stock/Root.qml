@@ -1,5 +1,6 @@
 import QtQuick 2.14
 import QtQml.Models 2.14
+import Qing.Controls 1.0
 import "OpenCgs2"
 
 // The stock screen (StockMain.qml, the stock main.qml) with what the stock app's C++ gave its QML:
@@ -39,6 +40,44 @@ StockMain {
         parent: root.overlay
         anchors.fill: parent
         z: 900
+    }
+
+    // The characters the pages show, drawn once above the screen in each font and weight they use
+    // and then hidden. Qt sends a glyph to the GPU when it is first drawn, a frame or more of the
+    // render thread's time for a handful of them, and that would otherwise fall into a swipe or a
+    // tick of the clock.
+    Column {
+        id: glyphs
+        readonly property string ascii: {
+            var s = "";
+            for (var c = 32; c < 127; c++)
+                s += String.fromCharCode(c);
+            return s;
+        }
+        readonly property string letters: {
+            var s = ascii + "°·…–—’“”€₽³μ×•Ёё";
+            for (var c = 0x410; c < 0x450; c++)
+                s += String.fromCharCode(c);
+            return s;
+        }
+        anchors.bottom: parent.top
+        Repeater {
+            model: [Font.Normal, Font.Light, Font.Medium]
+            QText {
+                textFormat: Text.PlainText
+                font.weight: modelData
+                text: glyphs.letters
+            }
+        }
+        QNumber {
+            textFormat: Text.PlainText
+            text: glyphs.ascii + "°€₽"
+        }
+        Timer {
+            interval: 5000
+            running: true
+            onTriggered: glyphs.visible = false
+        }
     }
 
     // Our frame-rate overlay (ui/qml/kit) over the stock screen while /userdata/open-cgs2/perf has

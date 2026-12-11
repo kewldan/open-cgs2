@@ -173,6 +173,28 @@ PATCHES = [
                     }""",
      b"""                        source: "qrc:/Main/Views/AirDatas/AirDatasView.qml"
                     }""" + OUR_PAGES),
+    # The main pages sit side by side in a PathView and Qt draws them all, on screen or not: about
+    # 114 draw calls a frame, 13 ms of the render thread's 16.6. Hidden while off the screen, a
+    # swipe went from about 42 to 55 frames a second, and a page can stop its timers and
+    # animations by its own `visible`. Each page is first drawn for 5 seconds wherever it is, so
+    # that its shaders, layers and text are made at start-up and not in the swipe that first
+    # brings it in (one such frame took 120 ms).
+    ("Main/MainPage.qml",
+     b"""                        width: view.width
+                        height: view.height
+                        source: model.source
+""",
+     b"""                        width: view.width
+                        height: view.height
+                        source: model.source
+                        property bool drawn: false
+                        visible: !drawn || (x + width > 0 && x < view.width)
+                        Timer {
+                            interval: 5000
+                            running: loader.status === Loader.Ready
+                            onTriggered: loader.drawn = true
+                        }
+"""),
     # The small cards under the clock centre their text on the whole card, so a wide value such as
     # "22.5°" runs into the level line on the left; centre it on the space right of the line.
     ("Main/Views/Summary/Card.qml",

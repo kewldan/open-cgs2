@@ -129,7 +129,7 @@ Item {
             radius: 13
             color: page.stateColor
             SequentialAnimation on scale {
-                running: page.state !== "up"
+                running: page.state !== "up" && page.visible
                 loops: Animation.Infinite
                 NumberAnimation { to: 1.35; duration: 600; easing.type: Easing.OutQuad }
                 NumberAnimation { to: 1; duration: 600; easing.type: Easing.InQuad }
@@ -298,7 +298,7 @@ Item {
 
     Timer {
         interval: 15000
-        running: true
+        running: page.visible
         repeat: true
         triggeredOnStart: true
         onTriggered: page.refresh()
