@@ -13,13 +13,13 @@ QtObject {
         airType: Global.AIR_TEMP; name: "Temp"; unitString: "°C"
         decimals: 1; rawValue: 22.4; bounds: [17.9, 26.5]
         levelNames: ["Low", "Suitable", "High"]
-        levelColors: ["#2d9bff", "#ffffff", "#ff8f2d"]
+        levelColors: ["#2d9bff", "#00d55b", "#ff8f2d"]
     }
     property Sensor airHUMI: Sensor {
         airType: Global.AIR_HUMI; name: "Humidity"; unitString: "%"
         rawValue: 41; bounds: [29.9, 60]
         levelNames: ["Dry", "Suitable", "Wet"]
-        levelColors: ["#ff8f2d", "#ffffff", "#2d9bff"]
+        levelColors: ["#ff8f2d", "#00d55b", "#2d9bff"]
     }
     property Sensor airCO2: Sensor {
         airType: Global.AIR_CO2; name: "CO<sub>2</sub>"; unitString: "ppm"; rawValue: 612
