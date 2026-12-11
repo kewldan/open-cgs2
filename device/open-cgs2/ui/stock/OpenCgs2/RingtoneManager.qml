@@ -1,5 +1,6 @@
 import QtQuick 2.14
 import QtMultimedia 5.14
+import Qt.labs.settings 1.0
 
 // The stock ringtoneManager, played through QtMultimedia. The ringtones are the firmware's own
 // (/qingping/data/resources, eight of them), or the one built into the stock app where the firmware
@@ -46,6 +47,13 @@ Item {
     function stopPlay() {
         swell.stop();
         sound.stop();
+    }
+
+    // The volume page's sliders set these; kept across restarts.
+    Settings {
+        fileName: "/userdata/open-cgs2/ringtones.ini"
+        property alias alarmClockVolume: manager.alarmClockVolume
+        property alias overlimitVolume: manager.overlimitVolume
     }
 
     SoundEffect {
