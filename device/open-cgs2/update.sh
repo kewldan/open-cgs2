@@ -30,9 +30,10 @@ trap 'rm -f $LOCK' EXIT
 
 log() { echo "$(date '+%F %T') update: $*" >> $STATE/supervisor.log; }
 
-# {"state": …, "version": …, "from": …, "at": seconds since 1970}; the screen shows the states.
+# {"state": …, "version": …, "from": …, "progress": 0-100, "at": seconds since 1970}; the screen
+# shows the states and the progress: the download is the first 80, the install the rest.
 status() {
-  printf '{"state":"%s","version":"%s","from":"%s","at":%s}\n' "$1" "$2" "$3" "$(date +%s)" > $STATUS.tmp
+  printf '{"state":"%s","version":"%s","from":"%s","progress":%s,"at":%s}\n' "$1" "$2" "$3" "${4:-0}" "$(date +%s)" > $STATUS.tmp
   mv $STATUS.tmp $STATUS
 }
 
@@ -65,20 +66,31 @@ if [ -s /run/open-cgs2/busy ]; then
 fi
 
 log "$current -> $latest from $from"
-status downloading "$latest" "$current"
+status downloading "$latest" "$current" 0
 clean
 rm -rf $NEW
-curl -fsSL --max-time 600 -o $WORK/device.tar $base/open-cgs2-device.tar || fail "download failed"
+size=$(curl -fsSIL --max-time 30 $base/open-cgs2-device.tar | tr -d '\r' | sed -n 's/^[Cc]ontent-[Ll]ength: *//p' | tail -n 1)
+curl -fsSL --max-time 600 -o $WORK/device.tar $base/open-cgs2-device.tar &
+pid=$!
+while kill -0 $pid 2>/dev/null; do
+  if [ -n "$size" ] && [ "$size" -gt 0 ]; then
+    got=$(wc -c < $WORK/device.tar 2>/dev/null || echo 0)
+    status downloading "$latest" "$current" $((got * 80 / size))
+  fi
+  sleep 1
+done
+wait $pid || fail "download failed"
 curl -fsSL --max-time 30 -o $WORK/device.tar.sha256 $base/open-cgs2-device.tar.sha256 || fail "no checksum"
 want=$(cut -d' ' -f1 < $WORK/device.tar.sha256)
 got=$(sha256sum $WORK/device.tar | cut -d' ' -f1)
 [ -n "$want" ] && [ "$want" = "$got" ] || fail "checksum mismatch"
 
-status installing "$latest" "$current"
+status installing "$latest" "$current" 82
 mkdir -p $WORK/x
 nice -n 19 tar -xf $WORK/device.tar -C $WORK/x || fail "unpacking failed"
 [ -f $WORK/x/open-cgs2/supervisor.sh ] && [ -x $WORK/x/open-cgs2/sensord ] || fail "the release has no open-cgs2"
 mv $WORK/x/open-cgs2 $NEW
+status installing "$latest" "$current" 88
 # What the release does not carry stays: the Bluetooth modules built for this kernel, Qt plugins,
 # ntpd.
 for f in $OPT/*; do
@@ -94,10 +106,11 @@ if [ ! -f $NEW/ui/stock/StockMain.qml ]; then
   nice -n 19 $NEW/stockui $app $NEW/ui/stock --url file://$OPT/ui/stock/ >/dev/null 2>>$STATE/supervisor.log ||
     fail "stockui failed"
 fi
+status installing "$latest" "$current" 96
 chmod 755 $NEW/sensord $NEW/panel $NEW/plug $NEW/stockui 2>/dev/null
 sync
 
-status restarting "$latest" "$current"
+status restarting "$latest" "$current" 100
 rm -rf $PREV
 if ! mv $OPT $PREV || ! mv $NEW $OPT; then
   [ -d $OPT ] || mv $PREV $OPT
@@ -121,7 +134,7 @@ done
 if [ "$(cat $STATE/bootcount 2>/dev/null)" = 0 ]; then
   rm -f $STATE/update-pending
   clean
-  status "done" "$latest" "$current"
+  status "done" "$latest" "$current" 100
   log "$latest is healthy"
   exit 0
 fi

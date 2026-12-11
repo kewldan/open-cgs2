@@ -23,6 +23,8 @@ Item {
     property var update: null
     property double now: Date.now()
     readonly property int co2Limit: 1000
+    readonly property bool updateBusy: update !== null && ["downloading", "installing", "restarting"].indexOf(update.state) >= 0
+    readonly property int progress: updateBusy && update.progress ? update.progress : 0
 
     readonly property var snoozed: alarmManager.delayedAlarms.length ? alarmManager.delayedAlarms[0] : null
     readonly property real co2: airdataController.airCO2.rawValue === undefined || airdataController.airCO2.rawValue === null ? 0 : airdataController.airCO2.rawValue
@@ -103,7 +105,7 @@ Item {
 
     // The pill.
     readonly property size compactSize: Qt.size(kind === "update" ? 260 : kind === "alarm" ? 210 : kind === "co2" ? 220 : 200, 50)
-    readonly property size expandedSize: Qt.size(580, kind === "music" ? 160 : 124)
+    readonly property size expandedSize: Qt.size(580, kind === "music" ? 160 : kind === "update" && updateBusy ? 140 : 124)
     readonly property size size: !shown ? Qt.size(60, 18) : expanded ? expandedSize : compactSize
 
     // A ring that leaves the pill when it grows.
@@ -259,6 +261,7 @@ Item {
                     x: 11
                     anchors.verticalCenter: parent.verticalCenter
                     phase: island.update ? island.update.state : ""
+                    progress: island.progress
                     accent: island.accent
                 }
                 QText {
@@ -268,7 +271,7 @@ Item {
                     font.pixelSize: 22
                     font.weight: Font.Medium
                     color: island.accent
-                    text: !island.update ? "" : island.update.state === "done" ? "Updated" : island.update.state === "failed" ? "Update failed" : "Updating"
+                    text: !island.update ? "" : island.update.state === "done" ? "Updated" : island.update.state === "failed" ? "Update failed" : island.progress > 0 ? "Updating " + island.progress + "%" : "Updating"
                 }
             }
             Face {
@@ -278,6 +281,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     size: 64
                     phase: island.update ? island.update.state : ""
+                    progress: island.progress
                     accent: island.accent
                 }
                 Column {
@@ -289,8 +293,8 @@ Item {
                         font.pixelSize: 28
                         font.weight: Font.Medium
                         text: !island.update ? "" : {
-                            "downloading": "Downloading the update",
-                            "installing": "Installing the update",
+                            "downloading": "Downloading the update · " + island.progress + "%",
+                            "installing": "Installing the update · " + island.progress + "%",
                             "restarting": "Restarting",
                             "done": "Up to date",
                             "failed": "The update did not work"
@@ -302,6 +306,28 @@ Item {
                         opacity: 0.6
                         elide: Text.ElideMiddle
                         text: !island.update ? "" : island.update.state === "failed" ? "Still on " + island.update.from : island.update.version
+                    }
+                    // The share done, while it works.
+                    Item {
+                        width: parent.width
+                        height: 14
+                        visible: island.updateBusy
+                        Rectangle {
+                            y: 6
+                            width: parent.width
+                            height: 6
+                            radius: 3
+                            color: "#ffffff"
+                            opacity: 0.2
+                        }
+                        Rectangle {
+                            y: 6
+                            width: parent.width * island.progress / 100
+                            height: 6
+                            radius: 3
+                            color: island.accent
+                            Behavior on width { NumberAnimation { duration: 1800; easing.type: Easing.OutCubic } }
+                        }
                     }
                 }
             }

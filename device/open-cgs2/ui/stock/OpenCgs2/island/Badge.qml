@@ -1,6 +1,7 @@
 import QtQuick 2.14
 
-// The update's mark: a turning arc while it works, a tick or a cross when it is over.
+// The update's mark: a ring that fills with the progress while it works (a turning arc before
+// there is any), a tick or a cross when it is over.
 Item {
     property int size: 30
     property string phase: ""
@@ -8,18 +9,33 @@ Item {
     readonly property bool busy: ["downloading", "installing", "restarting"].indexOf(phase) >= 0
     width: size
     height: size
+    // A faint track and the share done, from the top; while nothing is known yet (0) a short arc
+    // turns instead.
+    property real progress: 0
+    property real shown: progress
+    Behavior on shown { NumberAnimation { duration: 1800; easing.type: Easing.OutCubic } }
+    onShownChanged: arc.requestPaint()
     Canvas {
         id: arc
         anchors.fill: parent
         visible: busy
         onPaint: {
-            var c = getContext("2d");
+            var c = getContext("2d"), w = Math.max(3, size / 10), r = size / 2 - w;
             c.reset();
-            c.lineWidth = Math.max(3, size / 10);
+            c.lineWidth = w;
             c.lineCap = "round";
+            if (shown > 0) {
+                c.strokeStyle = Qt.rgba(accent.r, accent.g, accent.b, 0.25);
+                c.beginPath();
+                c.arc(size / 2, size / 2, r, 0, Math.PI * 2);
+                c.stroke();
+            }
             c.strokeStyle = accent;
             c.beginPath();
-            c.arc(size / 2, size / 2, size / 2 - c.lineWidth, 0, Math.PI * 1.4);
+            if (shown > 0)
+                c.arc(size / 2, size / 2, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, shown / 100));
+            else
+                c.arc(size / 2, size / 2, r, 0, Math.PI * 1.4);
             c.stroke();
         }
         RotationAnimator on rotation {
@@ -27,8 +43,9 @@ Item {
             to: 360
             duration: 900
             loops: Animation.Infinite
-            running: arc.visible
+            running: arc.visible && shown <= 0
         }
+        onVisibleChanged: rotation = 0
     }
     Rectangle {
         anchors.fill: parent
