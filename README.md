@@ -76,7 +76,8 @@ bring it up:
 
 - **Plug**: a Matter smart plug, paired from scratch over the CGS2's own Bluetooth: put the plug in
   pairing mode, type its 11-digit setup code on the page's keypad, and it gets the CGS2's own Wi-Fi.
-  Then the page is one big button. `plug` does it (below).
+  Then the page is one big button, with the power, voltage and current the plug measures under
+  it. `plug` does it (below).
 
 Each page keeps its last data in `/userdata/open-cgs2/cache`, so after a restart it shows at once
 and is refreshed when the network is back.
@@ -89,7 +90,8 @@ until 00:15 (the screen's night starts at 1 am that night); a tap ends them, and
 devices itself and does the rest on its own (GATT, BTP, PASE, certificates for a fabric of its own,
 CASE over Wi-Fi, mDNS). It runs as `plug serve` for the page and keeps its fabric in
 `/userdata/open-cgs2/plug.json`; over adb it also takes
-`plug scan | pair CODE | on | off | toggle | state | unpair`.
+`plug scan | pair CODE | on | off | toggle | state | meter | unpair`, and `plug clusters` and
+`plug read ENDPOINT CLUSTER ATTRIBUTE` to look inside a device.
 
 **Bluetooth for everything else.** The stock kernel is built without Bluetooth, but it loads
 modules and checks only their version string, so `scripts/build-bt-modules.sh` builds the stock

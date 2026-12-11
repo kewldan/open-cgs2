@@ -55,10 +55,13 @@ fn main() -> ExitCode {
             Err(_) => Err(hci::err("pair-ip ADDRESS:PORT CODE")),
         },
         Some("unpair") => unpair(),
+        Some("clusters") => clusters(),
+        Some("meter") => meter_once(),
+        Some("read") if args.len() == 4 => read_raw(&args[1..]),
         Some("serve") => serve(),
         Some("bridge") => bridge::run(),
         _ => {
-            eprintln!("usage: plug scan [all] | pair CODE | on | off | toggle | state | unpair | serve | bridge");
+            eprintln!("usage: plug scan [all] | pair CODE | on | off | toggle | state | meter | unpair | serve | bridge");
             return ExitCode::from(2);
         }
     };
@@ -115,6 +118,48 @@ fn once(command: &str) -> std::io::Result<()> {
     Ok(())
 }
 
+fn meter_once() -> std::io::Result<()> {
+    let f = Fabric::load()?;
+    let p = plug(&f)?;
+    let (_, mut s) = commission::connect(&f, p.node, Some(&p.addr), Duration::from_secs(20))?;
+    let m = commission::meter(&mut s, p.endpoint)?;
+    let show = |v: Option<f64>, unit: &str, digits: usize| v.map_or("-".to_string(), |v| format!("{v:.digits$} {unit}"));
+    println!("{}: {}, {}, {}", p.name, show(m.volts, "V", 1), show(m.amps, "A", 3), show(m.watts, "W", 1));
+    Ok(())
+}
+
+/// What the plug offers: each endpoint's server clusters, for working out what it can report.
+fn clusters() -> std::io::Result<()> {
+    let f = Fabric::load()?;
+    let p = plug(&f)?;
+    let (_, mut s) = commission::connect(&f, p.node, Some(&p.addr), Duration::from_secs(20))?;
+    let parts = im::read(&mut s, 0, 0x001D, 0x0003)?;
+    let mut endpoints = vec![0u64];
+    endpoints.extend(parts.items().iter().filter_map(|(_, v)| match v { tlv::V::U(n) => Some(*n), _ => None }));
+    for ep in endpoints {
+        let list = im::read(&mut s, ep as u16, 0x001D, 0x0001)?;
+        let ids: Vec<String> = list.items().iter().filter_map(|(_, v)| match v { tlv::V::U(n) => Some(format!("{n:#06x}")), _ => None }).collect();
+        println!("endpoint {ep}: {}", ids.join(" "));
+    }
+    Ok(())
+}
+
+/// `plug read ENDPOINT CLUSTER ATTRIBUTE` (numbers, 0x for hex): one attribute as it comes.
+fn read_raw(args: &[String]) -> std::io::Result<()> {
+    let n = |a: &String| -> std::io::Result<u64> {
+        let r = match a.strip_prefix("0x") {
+            Some(h) => u64::from_str_radix(h, 16),
+            None => a.parse(),
+        };
+        r.map_err(|_| hci::err(format!("not a number: {a}")))
+    };
+    let f = Fabric::load()?;
+    let p = plug(&f)?;
+    let (_, mut s) = commission::connect(&f, p.node, Some(&p.addr), Duration::from_secs(20))?;
+    println!("{:?}", im::read(&mut s, n(&args[0])? as u16, n(&args[1])? as u32, n(&args[2])? as u32)?);
+    Ok(())
+}
+
 fn unpair() -> std::io::Result<()> {
     let f = Fabric::load()?;
     let p = plug(&f)?;
@@ -130,6 +175,7 @@ fn serve() -> std::io::Result<()> {
     SERVING.store(true, Ordering::Relaxed);
     let mut session = None;
     let mut on: Option<bool> = None;
+    let mut meter: Option<commission::Meter> = None;
     let mut next_poll = Instant::now();
     let mut next_connect = Instant::now();
     loop {
@@ -185,18 +231,26 @@ fn serve() -> std::io::Result<()> {
             match result {
                 Some(Ok(state)) => {
                     on = Some(state);
-                    next_poll = Instant::now() + Duration::from_secs(10);
+                    // A plug without a meter just reports nothing.
+                    meter = commission::meter(s, p.endpoint).ok();
+                    // Power changes while it is on; off, only the voltage does.
+                    next_poll = Instant::now() + Duration::from_secs(if state { 3 } else { 10 });
                 }
                 Some(Err(e)) => {
                     eprintln!("plug: {e}");
                     session = None;
                     on = None;
+                    meter = None;
                     next_connect = Instant::now();
                 }
                 None => {}
             }
         }
-        write_state(&json!({ "paired": true, "name": p.name, "online": session.is_some(), "on": on }));
+        let m = meter.unwrap_or_default();
+        write_state(&json!({
+            "paired": true, "name": p.name, "online": session.is_some(), "on": on,
+            "volts": m.volts, "amps": m.amps, "watts": m.watts,
+        }));
         std::thread::sleep(Duration::from_millis(150));
     }
 }

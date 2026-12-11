@@ -4,7 +4,7 @@ use crate::ble::{Btp, Link};
 use crate::fabric::{Fabric, Plug, PLUG_NODE};
 use crate::handshake::{case, pase};
 use crate::hci::{self, err, Hci};
-use crate::im::{invoke, read};
+use crate::im::{invoke, read, read_many};
 use crate::session::{Session, Transport, Udp};
 use crate::setup::{self, Code};
 use crate::tlv::{decode, C, V};
@@ -186,6 +186,31 @@ pub fn switch<T: Transport>(s: &mut Session<T>, endpoint: u16, to: Option<bool>)
 
 pub fn state<T: Transport>(s: &mut Session<T>, endpoint: u16) -> io::Result<bool> {
     read(s, endpoint, ON_OFF, 0x0000)?.boolean().ok_or_else(|| err("the plug's state is not a boolean"))
+}
+
+/// What the plug measures on its outlet.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Meter {
+    pub volts: Option<f64>,
+    pub amps: Option<f64>,
+    pub watts: Option<f64>,
+}
+
+/// Electrical Measurement (0x0B04): RMS voltage, RMS current and active power, each with its
+/// multiplier and divisor, in one request.
+pub fn meter<T: Transport>(s: &mut Session<T>, endpoint: u16) -> io::Result<Meter> {
+    let v = read_many(s, endpoint, 0x0B04, &[0x0505, 0x0508, 0x050B, 0x0600, 0x0601, 0x0602, 0x0603, 0x0604, 0x0605])?;
+    let num = |i: usize| -> Option<f64> {
+        match v[i].as_ref()? {
+            V::U(n) => Some(*n as f64),
+            V::I(n) => Some(*n as f64),
+            _ => None,
+        }
+    };
+    // A missing or zero factor counts as 1.
+    let factor = |i: usize| num(i).filter(|f| *f != 0.0).unwrap_or(1.0);
+    let scaled = |i: usize, m: usize| num(i).map(|x| x * factor(m) / factor(m + 1));
+    Ok(Meter { volts: scaled(0, 3), amps: scaled(1, 5), watts: scaled(2, 7) })
 }
 
 /// Removes our fabric from the plug, so it can be paired again.

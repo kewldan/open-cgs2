@@ -60,7 +60,7 @@ Item {
         visible: page.plug.paired === true
         QText {
             anchors.horizontalCenter: parent.horizontalCenter
-            y: 110
+            y: 90
             font.pixelSize: 40
             font.weight: Font.Medium
             text: page.plug.name || "Plug"
@@ -80,10 +80,10 @@ Item {
         Rectangle {
             id: button
             anchors.horizontalCenter: parent.horizontalCenter
-            y: 220
-            width: 300
-            height: 300
-            radius: 150
+            y: 170
+            width: 280
+            height: 280
+            radius: 140
             color: page.on ? "#ffc22d" : "#262626"
             opacity: page.plug.online ? 1 : 0.4
             scale: tap.pressed ? 0.94 : 1
@@ -125,10 +125,51 @@ Item {
         }
         QText {
             anchors.horizontalCenter: parent.horizontalCenter
-            y: 580
-            font.pixelSize: 30
+            y: 470
+            font.pixelSize: 28
             opacity: 0.6
             text: !page.plug.online ? "Looking for the plug..." : page.on ? "On" : "Off"
+        }
+        // What the plug measures, when it reports it.
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 540
+            spacing: 12
+            visible: page.plug.online === true && page.plug.volts !== undefined && page.plug.volts !== null
+            Repeater {
+                model: [
+                    { name: "Power", unit: "W", value: page.plug.watts, digits: page.plug.watts >= 100 ? 0 : 1 },
+                    { name: "Voltage", unit: "V", value: page.plug.volts, digits: 0 },
+                    { name: "Current", unit: "A", value: page.plug.amps, digits: 2 }
+                ]
+                delegate: Rectangle {
+                    width: 212
+                    height: 130
+                    radius: 24
+                    color: "#1a1a1a"
+                    QText {
+                        x: 22
+                        y: 16
+                        font.pixelSize: 22
+                        opacity: 0.55
+                        text: modelData.name
+                    }
+                    QNumber {
+                        x: 22
+                        y: 52
+                        font.pixelSize: 54
+                        text: modelData.value === null || modelData.value === undefined ? "--" : Number(modelData.value).toFixed(modelData.digits)
+                    }
+                    QText {
+                        anchors.right: parent.right
+                        anchors.rightMargin: 22
+                        y: 82
+                        font.pixelSize: 24
+                        opacity: 0.55
+                        text: modelData.unit
+                    }
+                }
+            }
         }
     }
 
