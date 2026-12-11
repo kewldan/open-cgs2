@@ -146,7 +146,7 @@ OUR_PAGES = b"".join(b"""
                         source: "qrc:/OpenCgs2/Pages/%s.qml"
                     }""" % (name, file) for name, file in [(b"cryptoView", b"CryptoView"), (b"ratesView", b"RatesView"),
                                        (b"githubView", b"GithubView"), (b"omniflowView", b"OmniflowView"),
-                                       (b"spotifyView", b"SpotifyView")])
+                                       (b"spotifyView", b"SpotifyView"), (b"plugView", b"PlugView")])
 
 # (file, stock text, replacement): each must match once, or the stock app has changed under us.
 PATCHES = [

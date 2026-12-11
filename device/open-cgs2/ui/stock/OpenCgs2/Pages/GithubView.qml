@@ -1,5 +1,6 @@
 import QtQuick 2.14
 import Qing.Controls 1.0
+import "../cache.js" as Cache
 
 // GitHub at a glance: the last 15 weeks of contributions as the profile's squares, the latest CI
 // run of the repositories pushed to last, and stars and followers. Settings in
@@ -26,6 +27,13 @@ Item {
     readonly property var greens: ["#1d2a22", "#0e4429", "#006d32", "#26a641", "#39d353"]
 
     function restore() {}
+
+    function remember() {
+        if (live)
+            Cache.save("github", { profile: profile, stars: stars, days: days, runs: runs }, 120000);
+    }
+    onDaysChanged: remember()
+    onRunsChanged: remember()
 
     function get(url, done) {
         var x = new XMLHttpRequest();
@@ -235,6 +243,14 @@ Item {
     }
 
     Component.onCompleted: {
+        Cache.load("github", function(v) {
+            if (page.live)
+                return;
+            page.profile = v.profile;
+            page.stars = v.stars || 0;
+            page.days = v.days || [];
+            page.runs = v.runs || [];
+        });
         var x = new XMLHttpRequest();
         x.onreadystatechange = function() {
             if (x.readyState !== XMLHttpRequest.DONE)

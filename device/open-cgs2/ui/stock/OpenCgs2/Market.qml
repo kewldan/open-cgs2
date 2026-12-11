@@ -1,4 +1,5 @@
 import QtQml 2.14
+import "cache.js" as Cache
 
 // Prices for the Crypto and Rates pages: coins from Binance (24-hour ticker every 30 s, half-hour
 // candles every 5 min) and the Central Bank of Russia's rates from cbr-xml-daily.ru (hourly, with
@@ -127,6 +128,8 @@ QtObject {
                 var next = coins.slice();
                 next[i] = Object.assign({}, next[i], { history: v.map(function(k) { return Number(k[4]); }) });
                 coins = next;
+                if (coinsLive)
+                    Cache.save("coins", coins, 60000);
             });
         });
     }
@@ -148,6 +151,8 @@ QtObject {
         });
         rates = next;
         ratesLive = true;
+        if (history)
+            Cache.save("rates", rates, 0);
     }
 
     property var lastHistoryDay: ""
@@ -201,7 +206,31 @@ QtObject {
         onTriggered: market.updateRates()
     }
 
-    Component.onCompleted: get("file:///userdata/open-cgs2/portfolio.json", function(v) {
+    // The last prices, until fresh ones come; only for the same coins and currencies.
+    function restore(cached, list, live) {
+        if (!cached || cached.length !== list.length)
+            return null;
+        for (var i = 0; i < list.length; i++)
+            if (!cached[i] || cached[i].symbol !== list[i].symbol)
+                return null;
+        return live ? null : cached;
+    }
+
+    Component.onCompleted: {
+        Cache.load("coins", function(v) {
+            var c = restore(v, coins, coinsLive);
+            if (c)
+                coins = c;
+        });
+        Cache.load("rates", function(v) {
+            var r = restore(v, rates, ratesLive);
+            if (r)
+                rates = r;
+        });
+        loadPortfolio();
+    }
+
+    function loadPortfolio() { get("file:///userdata/open-cgs2/portfolio.json", function(v) {
         if (!v)
             return;
         var h = {}, list = [];
@@ -218,5 +247,5 @@ QtObject {
         holdings = h;
         updateCoins();
         updateCandles();
-    })
+    }) }
 }

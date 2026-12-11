@@ -1,4 +1,5 @@
 import QtQml 2.14
+import "cache.js" as Cache
 import Qing.Snow 1.0
 
 // The stock locationController: the city, its weather now, 24 hours and 7 days ahead, and its air.
@@ -163,6 +164,8 @@ QtObject {
     }
 
     property bool busy: false
+    // Whether the forecast came from the network since the start, not only from the cache.
+    property bool fresh: false
     property int rounds: 0
     property Timer deadline: Timer {
         property var finish: null
@@ -187,6 +190,10 @@ QtObject {
             deadline.stop();
             busy = false;
             var ok = merge(got.meteo, got.wttr, got.air);
+            if (ok) {
+                fresh = true;
+                Cache.save("weather", got, 0);
+            }
             var w = waiting;
             waiting = [];
             w.forEach(function(f) { f(ok); });
@@ -314,22 +321,30 @@ QtObject {
         return true;
     }
 
-    // Every 15 minutes, or every 30 s until the first forecast is in: the screen starts before the
+    // Every 15 minutes, or every 30 s until the first fresh forecast is in: the screen starts before the
     // network does.
     property Timer timer: Timer {
-        interval: location.weatherData.isValid ? 15 * 60 * 1000 : 30 * 1000
+        interval: location.fresh ? 15 * 60 * 1000 : 30 * 1000
         running: true
         repeat: true
         triggeredOnStart: true
         onTriggered: location.refresh(null)
     }
 
-    Component.onCompleted: get("file:///userdata/open-cgs2/location.json", function(v) {
+    Component.onCompleted: {
+        Cache.load("weather", function(v) {
+            if (!location.fresh && v)
+                merge(v.meteo, v.wttr, v.air);
+        });
+        loadLocation();
+    }
+
+    function loadLocation() { get("file:///userdata/open-cgs2/location.json", function(v) {
         if (!v || v.latitude === undefined)
             return;
         cityName = v.city || cityName;
         latitude = v.latitude;
         longitude = v.longitude;
         refresh(null);
-    })
+    }) }
 }

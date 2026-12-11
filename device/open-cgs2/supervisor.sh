@@ -1,5 +1,5 @@
 #!/bin/sh
-# Keeps sensord, the screen (panel and qmlscene), wpa_supplicant, dhcpcd and, on firmware without
+# Keeps sensord, the screen (panel and qmlscene), the plug's controller, wpa_supplicant, dhcpcd and, on firmware without
 # one, ntpd running, restarts Wi-Fi while the router stays silent for NET_TIMEOUT seconds and marks
 # the boot healthy (bootcount=0) once sensord, and the screen when there is a config for it, have
 # stayed up for HEALTHY_AFTER seconds.
@@ -18,7 +18,7 @@ export QT_QPA_EGLFS_ALWAYS_SET_MODE=1 QT_QPA_EGLFS_KMS_ATOMIC=1
 export QT_QPA_EGLFS_WIDTH=720 QT_QPA_EGLFS_HEIGHT=720 QT_QPA_EGLFS_PHYSICAL_WIDTH=720 QT_QPA_EGLFS_PHYSICAL_HEIGHT=720
 
 echo $$ > /run/open-cgs2-supervisor.pid
-mkdir -p $STATE
+mkdir -p $STATE $STATE/cache
 
 log() {
   echo "$(date '+%F %T') $*" >> $LOG
@@ -43,7 +43,7 @@ router() {
 }
 
 # Files in /userdata can lose their executable bit across a reboot on some firmware.
-chmod 755 $OPT/sensord $OPT/panel 2>/dev/null
+chmod 755 $OPT/sensord $OPT/panel $OPT/plug 2>/dev/null
 
 start_sensord() {
   log "starting sensord"
@@ -110,9 +110,14 @@ while :; do
       start_screen
     fi
   fi
+  if [ -x $OPT/plug ] && ! pidof plug >/dev/null; then
+    log "starting plug"
+    $OPT/plug serve </dev/null >/dev/null 2>>$STATE/plug.log &
+  fi
   trim $STATE/panel.log
   trim $STATE/screen.log
   trim $STATE/sensord.log
+  trim $STATE/plug.log
 
   if [ $((t - net_checked)) -ge 30 ] && ! grep -q wifi_disabled=true /data/etc/setting.ini; then
     net_checked=$t

@@ -74,9 +74,22 @@ bring it up:
   an app at developer.spotify.com with the redirect URI `http://127.0.0.1:8888/callback`, then run
   `scripts/spotify-auth.py CLIENT_ID --push` with the device connected.
 
+- **Plug**: a Matter smart plug, paired from scratch over the CGS2's own Bluetooth: put the plug in
+  pairing mode, type its 11-digit setup code on the page's keypad, and it gets the CGS2's own Wi-Fi.
+  Then the page is one big button. `plug` does it (below).
+
+Each page keeps its last data in `/userdata/open-cgs2/cache`, so after a restart it shows at once
+and is refreshed when the network is back.
+
 On New Year's Eve the last ten seconds are counted down over everything and fireworks play
 until 00:15 (the screen's night starts at 1 am that night); a tap ends them, and anything in
 `/userdata/open-cgs2/fireworks` shows them at once.
+
+`plug` is a small Matter controller in Rust with no Bluetooth stack under it: the kernel has none,
+so it speaks HCI to the Seekwave chip's character devices and does the rest itself (GATT, BTP,
+PASE, certificates for a fabric of its own, CASE over Wi-Fi, mDNS). It runs as `plug serve` for the
+page and keeps its fabric in `/userdata/open-cgs2/plug.json`; over adb it also takes
+`plug scan | pair CODE | on | off | toggle | state | unpair`.
 
 QML cannot send a cookie or every header, so panel fetches for it: `/userdata/open-cgs2/fetch.json`
 names requests, `{"NAME": {"url": "https://…", "headers": {"Authorization": "Bearer …"}, "every":

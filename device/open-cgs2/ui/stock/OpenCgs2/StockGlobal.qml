@@ -42,7 +42,7 @@ QtObject {
     function is(what) { return false; }
     function getAirUnit(name) { return name === "Open a window" ? "ppm" : ""; }
     function getAirName(name) { return name; }
-    function getDataPageSensors() { return ["airCO2", "airPM25", "airTVOC", "airTEMP", "airHUMI"]; }
+    function getDataPageSensors() { return ["airCO2", "airPM25", "airPM10", "airTVOC", "airNoise", "airTEMP", "airHUMI"]; }
     function setSensorValueOffset(name, value) {}
     function setSensorPercentageOffset(name, value) {}
     function getWiFiTestResult() { return ""; }

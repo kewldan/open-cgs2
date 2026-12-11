@@ -1,6 +1,7 @@
 import QtQuick 2.14
 import Qing.Controls 1.0
 import ".."
+import "../cache.js" as Cache
 
 // Omniflow: whether it is up and each dependency with it, who is online on the VPN now, and the
 // money and orders of the dashboard's window. The answers come from panel's fetcher
@@ -33,11 +34,22 @@ Item {
         x.open("GET", "file:///run/open-cgs2/fetch/" + name + ".json");
         x.send();
     }
+    // Fresh answers replace the cached ones; a missing file (panel has not fetched since the
+    // restart) keeps what was there.
     function refresh() {
-        read("omniflow_ready", function(v) { ready = v; });
-        read("remnawave", function(v) { stats = v; });
-        read("omniflow_dashboard", function(v) { dashboard = v; });
+        read("omniflow_ready", function(v) { if (v) ready = v; remember(); });
+        read("remnawave", function(v) { if (v) stats = v; });
+        read("omniflow_dashboard", function(v) { if (v) dashboard = v; });
     }
+    function remember() {
+        if (ready || stats || dashboard)
+            Cache.save("omniflow", { ready: ready, stats: stats, dashboard: dashboard }, 300000);
+    }
+    Component.onCompleted: Cache.load("omniflow", function(v) {
+        ready = ready || v.ready;
+        stats = stats || v.stats;
+        dashboard = dashboard || v.dashboard;
+    })
 
     readonly property string state: !ready ? "unknown" : ready.status === "ready" ? "up" : "degraded"
     readonly property color stateColor: state === "up" ? "#00d55b" : state === "degraded" ? "#ff4b4b" : "#888888"
