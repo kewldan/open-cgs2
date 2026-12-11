@@ -4,5 +4,5 @@
 /emulator/fonts/
 __pycache__/
 
-# The stock app's screen, unpacked from your own device by scripts/extract-stock-ui.py.
+# The stock app's screen, unpacked from your own device by stockui.
 /stock-ui/

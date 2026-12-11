@@ -11,6 +11,18 @@ mkdir -p $STATE
 boots=$(( $(cat $STATE/bootcount 2>/dev/null || echo 0) + 1 ))
 echo $boots > $STATE/bootcount
 sync
+# An update (update.sh) that the supervisor had not called healthy when the device rebooted: the
+# version before it comes back, and the update is not tried again.
+opt=${OEM:+$OEM/opt}
+opt=${opt:-/opt}
+if [ -f $STATE/update-pending ] && [ $boots -ge 2 ] && [ -d $opt/open-cgs2.prev ]; then
+  rm -rf $opt/open-cgs2.bad
+  mv $opt/open-cgs2 $opt/open-cgs2.bad && mv $opt/open-cgs2.prev $opt/open-cgs2
+  cut -d' ' -f2 $STATE/update-pending >> $STATE/update-bad
+  rm -f $STATE/update-pending
+  echo "$(date '+%F %T') rolled back an update that did not come up" >> $STATE/boot.log
+  sync
+fi
 once=$STATE/stock-once
 if [ -e $once ] && rm $once || [ -e $STATE/stock ] || [ $boots -gt $MAX_BOOTS ]; then
   echo "$(date '+%F %T') stock boot $boots" >> $STATE/boot.log

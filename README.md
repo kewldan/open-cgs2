@@ -42,8 +42,8 @@ shadows, and nothing animates while nothing changes.
 With a copy of the stock app (`QingSnow2App`, pulled from your own device) the device shows the
 stock firmware's screen instead of the demo, in English, on sensord's readings and history.
 Its files are Qingping's, so they are not in this repository: `scripts/bundle.sh` takes them from
-`../stock/QingSnow2App` (or `STOCK_APP`) with `scripts/extract-stock-ui.py`, which also leaves out
-the translations and the language setting.
+`../stock/QingSnow2App` (or `STOCK_APP`) with `stockui`, which also leaves out the translations and
+the language setting. A device that updates itself runs `stockui` on its own copy of the app.
 
 The summary page leads: the clock, the weather and CO2, temperature and humidity. The weather is
 Saint Petersburg's unless `/userdata/open-cgs2/location.json` says otherwise
@@ -114,7 +114,7 @@ only; they never leave the device.
 `/userdata/open-cgs2/hourly`) and stubs for the rest. To try it on a computer:
 
 ```bash
-python3 scripts/extract-stock-ui.py ../stock/QingSnow2App stock-ui
+cargo run -p stockui -- ../stock/QingSnow2App stock-ui
 cp -R device/open-cgs2/ui/stock/. stock-ui/
 qmlscene -I stock-ui stock-ui/Root.qml
 ```

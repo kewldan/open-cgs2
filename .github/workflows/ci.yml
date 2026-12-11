@@ -72,6 +72,41 @@ jobs:
           gh release create "$OPEN_CGS2_VERSION" --target "$GITHUB_SHA" --title "$OPEN_CGS2_VERSION" --generate-notes \
             dist/cgs2-* dist/open-cgs2-device.tar
 
+  # The `personal` release, which devices following that branch update from (update.sh): the
+  # device files only, replaced on every push; version.txt goes last, once the rest is in place.
+  personal:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/personal'
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency: personal-release
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl
+      - name: Device files
+        run: |
+          sudo apt-get update && sudo apt-get install -y clang llvm
+          export OPEN_CGS2_VERSION=personal-$(date -u +%Y.%m.%d-%H%M)-${GITHUB_SHA::7}
+          export UPDATE_FROM="$GITHUB_REPOSITORY personal"
+          scripts/bundle.sh
+          cd dist
+          mv bundle.tar open-cgs2-device.tar
+          sha256sum open-cgs2-device.tar > open-cgs2-device.tar.sha256
+          echo "$OPEN_CGS2_VERSION" > version.txt
+      - name: Release
+        run: |
+          gh release view personal >/dev/null 2>&1 ||
+            gh release create personal --prerelease --target "$GITHUB_SHA" --title personal \
+              --notes "The personal branch's device files, replaced on every push."
+          gh release upload personal dist/open-cgs2-device.tar dist/open-cgs2-device.tar.sha256 --clobber
+          gh release upload personal dist/version.txt --clobber
+          gh release edit personal --title "personal $(cat dist/version.txt)"
+
   macos:
     needs: release
     runs-on: macos-14

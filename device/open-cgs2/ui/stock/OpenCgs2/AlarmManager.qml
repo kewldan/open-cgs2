@@ -123,6 +123,24 @@ Item {
         delayedAlarms = delayedAlarms.filter(function(x) { return x.alarmId !== id; });
     }
 
+    // What the updater (update.sh) waits for, in /run/open-cgs2/busy: an alarm that rings, sleeps
+    // or is due within three minutes, which a restart of the screen would lose.
+    Timer {
+        interval: 20000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: {
+            var now = new Date(), m = now.getHours() * 60 + now.getMinutes();
+            var soon = manager.alarms.some(function(a) {
+                return a.onoff && (a.hour * 60 + a.minute - m + 1440) % 1440 <= 3;
+            });
+            var x = new XMLHttpRequest();
+            x.open("PUT", "file:///run/open-cgs2/busy");
+            x.send(manager.ringing !== 0 || manager.delayedAlarms.length > 0 || soon ? "alarm" : "");
+        }
+    }
+
     Timer {
         interval: 1000
         running: true

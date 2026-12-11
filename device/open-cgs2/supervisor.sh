@@ -110,6 +110,9 @@ window_start=$(now)
 net_checked=0
 net_ok=$(now)
 net_lost=0
+UPDATE_EVERY=1800
+UPDATE_FIRST=300
+update_checked=$(($(now) - UPDATE_EVERY + UPDATE_FIRST))
 
 while :; do
   t=$(now)
@@ -150,6 +153,14 @@ while :; do
   trim $STATE/screen.log
   trim $STATE/sensord.log
   trim $STATE/plug.log
+
+  # Updates (update.sh): a first look UPDATE_FIRST seconds after start, then every UPDATE_EVERY, or
+  # at once when the screen asks for one. update.sh keeps a second copy from starting.
+  if [ $((t - update_checked)) -ge $UPDATE_EVERY ] || [ -e /run/open-cgs2/update-now ]; then
+    rm -f /run/open-cgs2/update-now
+    update_checked=$t
+    setsid sh $OPT/update.sh </dev/null >/dev/null 2>>$STATE/supervisor.log &
+  fi
 
   if [ $((t - net_checked)) -ge 30 ] && ! grep -q wifi_disabled=true /data/etc/setting.ini; then
     net_checked=$t

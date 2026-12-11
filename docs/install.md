@@ -43,6 +43,27 @@ cgs2 install 192.0.2.10 --config config.json
 | `cgs2 logs HOST [NAME]` | The last lines of `panel`, `sensord`, `screen`, `supervisor` or `boot`. |
 | `cgs2 uninstall HOST [--purge]` | Restores the stock firmware's files; `--purge` also deletes the settings and history. |
 
+### Updates on their own
+
+A device installed from a release built by CI updates itself from that release: every 30 minutes
+`update.sh` reads `version.txt` from it, and when the version differs it downloads
+`open-cgs2-device.tar`, checks its `.sha256`, unpacks it next to the running files, unpacks the
+stock screen into it from the device's own `QingSnow2App` (`stockui`) and restarts onto it. The top
+of the screen shows the download, the restart and the result. Not while an alarm rings, sleeps or is
+due within three minutes.
+
+If the new version does not come up healthy within five minutes, or the device reboots before it
+does, the old one comes back and that version is not tried again (`update-bad`). The version before
+stays in `/opt/open-cgs2.prev`.
+
+| File in `/userdata/open-cgs2/` | |
+|---|---|
+| `update-from` | `OWNER/REPO TAG` to update from instead of the release the files came from, or `off`. |
+| `update-bad` | Versions that failed, one a line; delete a line to allow that version again. |
+
+Pushes to `main` make the dated releases; pushes to `personal` replace the files of the `personal`
+release, so a device with `kewldan/open-cgs2 personal` in `update-from` follows that branch.
+
 The installer keeps its ADB key in `~/.android/adbkey`, the same file Google's adb uses, and makes
 one if there is none.
 
