@@ -110,6 +110,8 @@ Item {
                     notice = "Controls need Spotify Premium";
                 else if (status === 404)
                     notice = "No Spotify device is active";
+                else if (status === 401 && v && v.error && v.error.message === "Permissions missing")
+                    notice = "Controls need a new sign-in: scripts/spotify-auth.py";
                 else if (status === 401)
                     accessToken = "";
                 else

@@ -6,3 +6,6 @@ __pycache__/
 
 # The stock app's screen, unpacked from your own device by stockui.
 /stock-ui/
+
+# What scripts/spotify-auth.py writes: the app secret and a refresh token.
+/spotify.json
