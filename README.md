@@ -85,11 +85,21 @@ On New Year's Eve the last ten seconds are counted down over everything and fire
 until 00:15 (the screen's night starts at 1 am that night); a tap ends them, and anything in
 `/userdata/open-cgs2/fireworks` shows them at once.
 
-`plug` is a small Matter controller in Rust with no Bluetooth stack under it: the kernel has none,
-so it speaks HCI to the Seekwave chip's character devices and does the rest itself (GATT, BTP,
-PASE, certificates for a fabric of its own, CASE over Wi-Fi, mDNS). It runs as `plug serve` for the
-page and keeps its fabric in `/userdata/open-cgs2/plug.json`; over adb it also takes
+`plug` is a small Matter controller in Rust. It speaks HCI to the Seekwave chip's character
+devices itself and does the rest on its own (GATT, BTP, PASE, certificates for a fabric of its own,
+CASE over Wi-Fi, mDNS). It runs as `plug serve` for the page and keeps its fabric in
+`/userdata/open-cgs2/plug.json`; over adb it also takes
 `plug scan | pair CODE | on | off | toggle | state | unpair`.
+
+**Bluetooth for everything else.** The stock kernel is built without Bluetooth, but it loads
+modules and checks only their version string, so `scripts/build-bt-modules.sh` builds the stock
+`bluetooth`, `hci_vhci`, `rfcomm` and `hidp` modules from Rockchip's 4.19 tree with the device's
+own config (in Docker; `bundle.sh` takes them from `dist/bt`). `plug bridge`, running as
+`btbridge`, connects the chip to `/dev/vhci`, so the chip is an ordinary `hci0` (its address is
+the Wi-Fi MAC plus one) and the device's BlueZ works: `bluetoothctl`, `hciconfig`. The chip's own
+kernel driver is not used. `plug pair` takes the chip from the bridge while it pairs and gives it
+back. If loading the modules ever brings the kernel down, the next boot skips Bluetooth until
+`/userdata/open-cgs2/bt-loading` is deleted. Logs: `/userdata/open-cgs2/bt.log`.
 
 QML cannot send a cookie or every header, so panel fetches for it: `/userdata/open-cgs2/fetch.json`
 names requests, `{"NAME": {"url": "https://…", "headers": {"Authorization": "Bearer …"}, "every":

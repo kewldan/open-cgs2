@@ -35,6 +35,37 @@ pub struct Hci {
     /// The controller's LE ACL buffers: the size of one, and how many are free.
     pub acl_len: usize,
     credits: usize,
+    /// Whether this took the chip from the bridge, which gets it back on drop.
+    paused: bool,
+}
+
+/// While this file exists the supervisor leaves the bridge stopped.
+const PAUSED: &str = "/run/open-cgs2/bt-paused";
+
+/// Stops `btbridge` if it runs, so that this process can drive the chip itself; true if it did.
+fn pause_bridge() -> bool {
+    let pids: Vec<i32> = std::fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse().ok())
+        .filter(|pid: &i32| std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|c| c.trim() == "btbridge"))
+        .collect();
+    if pids.is_empty() {
+        return false;
+    }
+    let _ = std::fs::write(PAUSED, b"");
+    for &pid in &pids {
+        unsafe { libc::kill(pid, libc::SIGTERM) };
+    }
+    let until = Instant::now() + Duration::from_secs(5);
+    while pids.iter().any(|p| std::path::Path::new(&format!("/proc/{p}")).exists()) && Instant::now() < until {
+        thread::sleep(Duration::from_millis(50));
+    }
+    // Powered on again straight after the bridge powered it off, the chip's firmware crashes and
+    // the driver restarts it, Wi-Fi included.
+    thread::sleep(Duration::from_secs(3));
+    true
 }
 
 pub fn err(msg: impl Into<String>) -> io::Error {
@@ -97,6 +128,21 @@ fn reader(mut f: File, tx: Sender<Packet>, stop: Arc<AtomicBool>) -> JoinHandle<
 
 impl Hci {
     pub fn open() -> io::Result<Self> {
+        let paused = pause_bridge();
+        let mut hci = Self::power();
+        if let Ok(h) = &mut hci {
+            h.paused = paused;
+        } else if paused {
+            let _ = std::fs::remove_file(PAUSED);
+        }
+        let mut hci = hci?;
+        hci.init()?;
+        Ok(hci)
+    }
+
+    /// Powers Bluetooth on and waits until the chip answers a reset, leaving the rest of the
+    /// setup to whoever drives it (the kernel, through the bridge).
+    pub fn power() -> io::Result<Self> {
         let boot = OpenOptions::new().read(true).write(true).open(BOOT)?;
         thread::sleep(Duration::from_millis(500));
         let cmd = OpenOptions::new().read(true).write(true).open(CMD)?;
@@ -104,20 +150,42 @@ impl Hci {
         let (tx, rx) = channel();
         let stop = Arc::new(AtomicBool::new(false));
         let readers = vec![reader(cmd.try_clone()?, tx.clone(), stop.clone()), reader(data.try_clone()?, tx, stop.clone())];
-        let mut hci = Hci { boot: Some(boot), cmd, data, stop, readers, rx, pending: VecDeque::new(), acl_len: 27, credits: 1 };
-        hci.init()?;
-        Ok(hci)
-    }
-
-    fn init(&mut self) -> io::Result<()> {
+        let mut hci = Hci { boot: Some(boot), cmd, data, stop, readers, rx, pending: VecDeque::new(), acl_len: 27, credits: 1, paused: false };
         // Reset; the chip may still be loading its firmware and miss the first ones.
         let mut tries = 0;
-        while let Err(e) = self.command_within(0x0C03, &[], Duration::from_millis(1500)) {
+        while let Err(e) = hci.command_within(0x0C03, &[], Duration::from_millis(1500)) {
             tries += 1;
             if tries == 8 {
                 return Err(e);
             }
         }
+        Ok(hci)
+    }
+
+    /// Writable copies of the command and data ports, for a thread that sends while another
+    /// receives.
+    pub fn ports(&self) -> io::Result<(File, File)> {
+        Ok((self.cmd.try_clone()?, self.data.try_clone()?))
+    }
+
+    /// The next packet from the chip as H4, with no bookkeeping of ours.
+    pub fn recv_h4(&mut self, timeout: Duration) -> io::Result<Option<Vec<u8>>> {
+        let p = match self.pending.pop_front() {
+            Some(p) => p,
+            None => match self.rx.recv_timeout(timeout) {
+                Ok(p) => p,
+                Err(RecvTimeoutError::Timeout) => return Ok(None),
+                Err(RecvTimeoutError::Disconnected) => return Err(err("Bluetooth readers stopped")),
+            },
+        };
+        Ok(match p {
+            Packet::Event(e) if e.is_empty() => None,
+            Packet::Event(e) => Some([&[0x04u8][..], &e].concat()),
+            Packet::Acl(a) => Some([&[0x02u8][..], &a].concat()),
+        })
+    }
+
+    fn init(&mut self) -> io::Result<()> {
         // Events: the defaults plus LE Meta (bit 61).
         self.command(0x0C01, &0x2000_1FFF_FFFF_FFFFu64.to_le_bytes())?;
         // LE events: connection complete, advertising report, connection update, read remote features,
@@ -260,6 +328,9 @@ impl Drop for Hci {
         drop((cmd, data));
         thread::sleep(Duration::from_millis(100));
         self.boot.take();
+        if self.paused {
+            let _ = std::fs::remove_file(PAUSED);
+        }
     }
 }
 
@@ -300,8 +371,10 @@ fn matter(ad: &[u8]) -> Option<(u16, u16, u16)> {
 
 /// Every advertising device seen within `time`: (address, type, rssi, Matter data if any).
 pub fn scan(hci: &mut Hci, time: Duration, mut seen: impl FnMut(&[u8; 6], u8, i8, &[u8]) -> bool) -> io::Result<()> {
-    hci.command(0x200B, &[1, 0x30, 0x00, 0x30, 0x00, 0, 0])?;
-    hci.command(0x200C, &[1, 0])?;
+    // Active, 30 ms in every 60 (Wi-Fi shares the radio), one report per device: the chip's
+    // firmware asserts under a flood of repeated reports at full duty.
+    hci.command(0x200B, &[1, 0x60, 0x00, 0x30, 0x00, 0, 0])?;
+    hci.command(0x200C, &[1, 1])?;
     let until = Instant::now() + time;
     let mut stop = false;
     while !stop && Instant::now() < until {

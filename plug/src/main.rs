@@ -5,6 +5,7 @@
 //! writes `on`, `off` or `toggle` to /run/open-cgs2/plug-cmd (or `pair CODE`) and reads
 //! /run/open-cgs2/plug.json; `plug unpair` removes our fabric from it.
 mod ble;
+mod bridge;
 mod cert;
 mod commission;
 mod crypto;
@@ -55,8 +56,9 @@ fn main() -> ExitCode {
         },
         Some("unpair") => unpair(),
         Some("serve") => serve(),
+        Some("bridge") => bridge::run(),
         _ => {
-            eprintln!("usage: plug scan [all] | pair CODE | on | off | toggle | state | unpair | serve");
+            eprintln!("usage: plug scan [all] | pair CODE | on | off | toggle | state | unpair | serve | bridge");
             return ExitCode::from(2);
         }
     };

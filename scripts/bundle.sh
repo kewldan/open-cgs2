@@ -16,6 +16,10 @@ mkdir -p dist
 cp -r device dist/device
 cp target/aarch64-unknown-linux-musl/release/panel target/aarch64-unknown-linux-musl/release/plug target/aarch64-unknown-linux-musl/release/sensord dist/device/open-cgs2/
 cp adbd-auth/target/aarch64-unknown-linux-musl/release/libadbd_auth.so dist/device/open-cgs2/adbd-auth.so
+# Bluetooth modules for the device's kernel, if scripts/build-bt-modules.sh has built them.
+if ls dist/bt/*.ko >/dev/null 2>&1; then
+  mkdir -p dist/device/open-cgs2/bt && cp dist/bt/*.ko dist/device/open-cgs2/bt/
+fi
 echo "$OPEN_CGS2_VERSION" > dist/device/open-cgs2/VERSION
 rm -f dist/bundle.tar
 tar -C dist/device -cf dist/bundle.tar .

@@ -34,6 +34,10 @@ trim() {
 
 now() { cut -d. -f1 /proc/uptime; }
 
+# Whether a process has this name; unlike busybox pidof, which takes btbridge, a link to plug,
+# for plug.
+running() { cat /proc/[0-9]*/comm 2>/dev/null | grep -qx "$1"; }
+
 # The default route's gateway, else the router dhcpcd was given, which LAN-only mode keeps out of
 # the routing table (dhcpcd -U needs a lease file, which read-only firmware does not keep).
 router() {
@@ -44,6 +48,26 @@ router() {
 
 # Files in /userdata can lose their executable bit across a reboot on some firmware.
 chmod 755 $OPT/sensord $OPT/panel $OPT/plug 2>/dev/null
+
+# Bluetooth through the kernel: the stock modules built by device/kernel/build-bt.sh, `btbridge`
+# (plug's bridge, under its own name) between the chip and hci0, and BlueZ. A load that brought
+# the kernel down leaves its marker behind, and Bluetooth stays off until the marker is removed.
+BT=$OPT/bt
+bt_ok=0
+load_bt() {
+  [ -f $BT/bluetooth.ko ] || return 0
+  if [ -f $STATE/bt-loading ]; then
+    log "Bluetooth modules crashed the last boot; remove $STATE/bt-loading to try again"
+    return 0
+  fi
+  touch $STATE/bt-loading && sync
+  for m in bluetooth hci_vhci rfcomm hidp; do
+    grep -q "^$m " /proc/modules || insmod $BT/$m.ko 2>>$LOG || log "insmod $m failed"
+  done
+  rm -f $STATE/bt-loading
+  grep -q "^hci_vhci " /proc/modules && bt_ok=1
+  ln -sf $OPT/plug $OPT/btbridge
+}
 
 start_sensord() {
   log "starting sensord"
@@ -78,6 +102,7 @@ screen_healthy() {
 }
 
 log "supervisor started, mode $(cat /run/open-cgs2-mode 2>/dev/null)"
+load_bt
 screen_since=0
 sensord_since=$(now)
 restarts=0
@@ -110,7 +135,14 @@ while :; do
       start_screen
     fi
   fi
-  if [ -x $OPT/plug ] && ! pidof plug >/dev/null; then
+  # plug pauses the bridge while it pairs over Bluetooth itself; a pause it left behind expires.
+  find /run/open-cgs2/bt-paused -mmin +10 -delete 2>/dev/null
+  if [ $bt_ok = 1 ] && [ ! -f /run/open-cgs2/bt-paused ]; then
+    running btbridge || { log "starting btbridge"; $OPT/btbridge bridge </dev/null >/dev/null 2>>$STATE/bt.log & }
+    pidof bluetoothd >/dev/null || /usr/libexec/bluetooth/bluetoothd -n </dev/null >/dev/null 2>>$STATE/bt.log &
+  fi
+  trim $STATE/bt.log
+  if [ -x $OPT/plug ] && ! running plug; then
     log "starting plug"
     $OPT/plug serve </dev/null >/dev/null 2>>$STATE/plug.log &
   fi
