@@ -353,4 +353,20 @@ pub const PATCHES: &[(&str, &str, &str)] = &[
                 Behavior on opacity { NumberAnimation { duration: 200 } }
 "#,
     ),
+    // The status bar's battery: the charge inside it, without the percent sign (BatteryIcon.qml).
+    (
+        "Main/Header/HeaderBar.qml",
+        r#"import Qing.Styles 1.0
+"#,
+        r#"import Qing.Styles 1.0
+import "qrc:/OpenCgs2"
+"#,
+    ),
+    (
+        "Main/Header/HeaderBar.qml",
+        r#"        BatteryIndicator {
+"#,
+        r#"        BatteryIcon {
+"#,
+    ),
 ];
