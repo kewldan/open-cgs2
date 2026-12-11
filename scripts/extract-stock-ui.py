@@ -104,15 +104,53 @@ def stock_files(elf):
 # Stock files not extracted: the translations, the language page and its pictures.
 DROP = ("LANG_", "Modules/Language/")
 
+# The summary's lower row: the outdoor AQI, then indoor CO2 and temperature in place of the UV
+# index and the no-driving day (a Beijing rule).
+SUMMARY_OLD = b"""                Card {
+                    id: uvCard
+                    enabled: false
+                    color: locationController.weatherData.uvColor
+                    text: locationController.weatherData.isValid ? locationController.weatherData.uv : "- -"
+                    name: qsTr("UV")
+                    itemVerticalCenterOffset: global.language === Global.LANG_US ? -5 : -10
+                }
+                Card {
+                    id: drivingCard
+                    itemVerticalCenterOffset: global.language === Global.LANG_US ? -5 : -10
+                    enabled: false
+                    visible: locationController.weatherData.hasDriving
+                    hideLevelLine: true
+                    name: qsTr("No-Driving")
+                    text: locationController.weatherData.noDriving === "None" ? qsTr("None") : locationController.weatherData.noDriving
+                    fontSize: locationController.weatherData.noDriving === "None" ? 50 : 60
+                }"""
+SUMMARY_NEW = b"""                Card {
+                    id: co2Card
+                    color: airdataController.airCO2.evalutionColor
+                    text: airdataController.airCO2.valueString
+                    name: "CO2"
+                    onClicked: openPage("qrc:/History/CO2/CO2HistoryPage.qml")
+                }
+                Card {
+                    id: indoorCard
+                    color: airdataController.airTEMP.evalutionColor
+                    text: airdataController.airTEMP.valueString + "\xc2\xb0"
+                    name: airdataController.airHUMI.valueString + " %"
+                    onClicked: openPage("qrc:/History/TEMP/TEMPHistoryPage.qml")
+                }"""
+
 # Our pages among the stock main pages, after the readings (ui/stock/OpenCgs2/Pages).
 OUR_PAGES = b"".join(b"""
                     ListElement {
                         name: "%s"
                         source: "qrc:/OpenCgs2/Pages/%s.qml"
-                    }""" % (name, file) for name, file in [(b"cryptoView", b"CryptoView"), (b"ratesView", b"RatesView")])
+                    }""" % (name, file) for name, file in [(b"cryptoView", b"CryptoView"), (b"ratesView", b"RatesView"),
+                                       (b"githubView", b"GithubView"), (b"omniflowView", b"OmniflowView"),
+                                       (b"spotifyView", b"SpotifyView")])
 
 # (file, stock text, replacement): each must match once, or the stock app has changed under us.
 PATCHES = [
+    ("Main/Views/Summary/SummaryView.qml", SUMMARY_OLD, SUMMARY_NEW),
     ("Main/MainPage.qml",
      b"""                        source: "qrc:/Main/Views/AirDatas/AirDatasView.qml"
                     }""",

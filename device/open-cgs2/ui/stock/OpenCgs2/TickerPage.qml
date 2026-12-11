@@ -176,7 +176,8 @@ Item {
             delegate: Item {
                 id: card
                 readonly property var t: modelData.item
-                width: 315
+                readonly property bool narrow: width < 300
+                width: (660 - 30 * (page.others.length - 1)) / Math.max(1, page.others.length)
                 height: 160
                 scale: tap.pressed ? 0.96 : 1
                 Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutQuad } }
@@ -200,7 +201,7 @@ Item {
                     y: 20
                     height: 60
                     verticalAlignment: Text.AlignVCenter
-                    font.pixelSize: 60
+                    font.pixelSize: card.narrow ? 46 : 60
                     text: page.format(card.t.value)
                 }
                 QText {
@@ -223,7 +224,7 @@ Item {
                     anchors.right: parent.right
                     anchors.rightMargin: 20
                     y: 96
-                    width: 120
+                    width: card.narrow ? 70 : 120
                     height: 44
                     lineWidth: 3
                     values: card.t.history

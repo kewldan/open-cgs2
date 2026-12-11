@@ -4,6 +4,11 @@ import QtQml 2.14
 // candles every 5 min) and the Central Bank of Russia's rates from cbr-xml-daily.ru (hourly, with
 // the last 30 published days walked back once a day). Each list is replaced whole when it changes,
 // so the pages' bindings see it.
+//
+// /userdata/open-cgs2/portfolio.json holds what you own: {"BTC": 0.05, "ETH": {"amount": 1.2,
+// "cost": 2400}}, amounts in coins and costs (optional) in dollars paid. With it the Crypto page
+// leads with the portfolio's worth, its day and, with costs, its profit; its coins are the ones
+// shown.
 QtObject {
     id: market
 
@@ -16,6 +21,55 @@ QtObject {
     property var coins: coinList.map(function(c) { return blank(c[0], c[2], "USD"); })
     property var rates: currencyList.map(function(c) { return blank(c[0] + "/RUB", c[1], "RUB"); })
     property bool coinsLive: false
+    // {symbol: {amount, cost}} from portfolio.json; empty without one.
+    property var holdings: ({})
+    // The Crypto page's tickers: the portfolio first when there is one, then the coins with what
+    // you hold of each.
+    readonly property var cryptoItems: {
+        var keys = Object.keys(holdings);
+        if (keys.length === 0)
+            return coins;
+        var total = 0, before = 0, cost = 0, allCost = true, sum = null, complete = true;
+        var items = coins.map(function(c) {
+            var h = holdings[c.symbol];
+            if (!h || isNaN(c.value)) {
+                complete = complete && !h;
+                return c;
+            }
+            var worth = h.amount * c.value;
+            total += worth;
+            before += worth / (1 + c.change / 100);
+            if (h.cost > 0)
+                cost += h.cost;
+            else
+                allCost = false;
+            if (c.history.length > 1 && (sum === null || sum.length === c.history.length)) {
+                sum = sum || c.history.map(function() { return 0; });
+                c.history.forEach(function(p, i) { sum[i] += p * h.amount; });
+            } else {
+                sum = [];
+            }
+            return Object.assign({}, c, { name: amount(h.amount) + " " + c.symbol + "  $" + group(worth) });
+        });
+        var day = total - before, pct = before > 0 ? day / before * 100 : 0;
+        var profit = allCost && cost > 0 ? "P/L " + (total >= cost ? "+$" : "-$") + group(Math.abs(total - cost))
+                                           + "  " + percent((total - cost) / cost * 100) : keys.length + " coins";
+        return [{ symbol: "Portfolio", name: profit, unit: "USD", value: complete ? total : NaN, change: pct,
+                  changeText: (day >= 0 ? "+$" : "-$") + group(Math.abs(day)) + "  " + percent(pct),
+                  history: sum || [] }].concat(items);
+    }
+
+    function group(v) {
+        var whole = Math.round(v).toString(), out = "";
+        while (whole.length > 3) {
+            out = "," + whole.slice(-3) + out;
+            whole = whole.slice(0, -3);
+        }
+        return whole + out;
+    }
+    function amount(v) {
+        return v >= 100 ? String(Math.round(v)) : String(Number(v.toPrecision(4)));
+    }
     property bool ratesLive: false
 
     function blank(symbol, name, unit) {
@@ -28,7 +82,7 @@ QtObject {
             if (x.readyState !== XMLHttpRequest.DONE)
                 return;
             var v = null;
-            if (x.status === 200) {
+            if (x.status === 200 || (x.status === 0 && x.responseText !== "")) {
                 try {
                     v = JSON.parse(x.responseText);
                 } catch (e) {}
@@ -146,4 +200,23 @@ QtObject {
         triggeredOnStart: true
         onTriggered: market.updateRates()
     }
+
+    Component.onCompleted: get("file:///userdata/open-cgs2/portfolio.json", function(v) {
+        if (!v)
+            return;
+        var h = {}, list = [];
+        Object.keys(v).forEach(function(sym) {
+            var e = v[sym], s = sym.toUpperCase();
+            h[s] = typeof e === "number" ? { amount: e, cost: 0 } : { amount: Number(e.amount) || 0, cost: Number(e.cost) || 0 };
+            var known = coinList.find(function(c) { return c[0] === s; });
+            list.push(known || [s, s + "USDT", s]);
+        });
+        if (list.length === 0)
+            return;
+        coinList = list;
+        coins = list.map(function(c) { return blank(c[0], c[2], "USD"); });
+        holdings = h;
+        updateCoins();
+        updateCandles();
+    })
 }

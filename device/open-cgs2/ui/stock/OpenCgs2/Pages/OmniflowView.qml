@@ -1,0 +1,261 @@
+import QtQuick 2.14
+import Qing.Controls 1.0
+import ".."
+
+// Omniflow: whether it is up and each dependency with it, who is online on the VPN now, and the
+// money and orders of the dashboard's window. The answers come from panel's fetcher
+// (/run/open-cgs2/fetch), set up in /userdata/open-cgs2/fetch.json under these names:
+//   omniflow_ready      GET https://HOST/readyz (public)
+//   remnawave           GET https://PANEL/api/system/stats, "Authorization": "Bearer API_TOKEN"
+//   omniflow_dashboard  GET https://HOST/v1/panel/overview/dashboard, "Cookie": "__Host-omniflow_admin=…"
+Item {
+    id: page
+    implicitWidth: 720
+    implicitHeight: 720
+
+    property var ready: null
+    property var stats: null
+    property var dashboard: null
+
+    function restore() {}
+
+    function read(name, done) {
+        var x = new XMLHttpRequest();
+        x.onreadystatechange = function() {
+            if (x.readyState !== XMLHttpRequest.DONE)
+                return;
+            try {
+                done(JSON.parse(x.responseText));
+            } catch (e) {
+                done(null);
+            }
+        };
+        x.open("GET", "file:///run/open-cgs2/fetch/" + name + ".json");
+        x.send();
+    }
+    function refresh() {
+        read("omniflow_ready", function(v) { ready = v; });
+        read("remnawave", function(v) { stats = v; });
+        read("omniflow_dashboard", function(v) { dashboard = v; });
+    }
+
+    readonly property string state: !ready ? "unknown" : ready.status === "ready" ? "up" : "degraded"
+    readonly property color stateColor: state === "up" ? "#00d55b" : state === "degraded" ? "#ff4b4b" : "#888888"
+    readonly property var online: {
+        var r = stats && stats.response ? stats.response : stats;
+        if (!r)
+            return null;
+        if (r.onlineStats && r.onlineStats.onlineNow !== undefined)
+            return r.onlineStats.onlineNow;
+        if (r.users && r.users.onlineNow !== undefined)
+            return r.users.onlineNow;
+        return r.onlineNow !== undefined ? r.onlineNow : null;
+    }
+    readonly property var nodesOnline: {
+        var r = stats && stats.response ? stats.response : stats;
+        return r && r.nodes && r.nodes.totalOnline !== undefined ? r.nodes.totalOnline : null;
+    }
+    readonly property string window: {
+        if (!dashboard || !dashboard.windowSeconds)
+            return "";
+        var h = dashboard.windowSeconds / 3600;
+        return h <= 24 ? h + " h" : Math.round(h / 24) + " days";
+    }
+    readonly property var revenue: dashboard && dashboard.revenue && dashboard.revenue.length > 0 ? dashboard.revenue[0] : null
+    readonly property var orderCount: {
+        if (!dashboard || !dashboard.revenue)
+            return null;
+        var n = 0;
+        dashboard.revenue.forEach(function(r) { n += r.orderCount; });
+        return n;
+    }
+    readonly property var paymentSeries: {
+        var p = dashboard && dashboard.payments ? dashboard.payments : [];
+        for (var i = 0; i < p.length; i++)
+            if (p[i].series && p[i].series.length > 1)
+                return p[i].series;
+        return [];
+    }
+
+    function group(v) {
+        var whole = Math.round(v).toString(), out = "";
+        while (whole.length > 3) {
+            out = "," + whole.slice(-3) + out;
+            whole = whole.slice(0, -3);
+        }
+        return whole + out;
+    }
+
+    // Up or not, with each dependency.
+    Item {
+        x: 30
+        y: 100
+        width: 660
+        height: 150
+        Rectangle {
+            anchors.fill: parent
+            radius: 20
+            color: page.stateColor
+            opacity: 0.14
+            Behavior on color { ColorAnimation { duration: 400 } }
+        }
+        Rectangle {
+            id: beacon
+            x: 24
+            y: 26
+            width: 26
+            height: 26
+            radius: 13
+            color: page.stateColor
+            SequentialAnimation on scale {
+                running: page.state !== "up"
+                loops: Animation.Infinite
+                NumberAnimation { to: 1.35; duration: 600; easing.type: Easing.OutQuad }
+                NumberAnimation { to: 1; duration: 600; easing.type: Easing.InQuad }
+            }
+        }
+        QText {
+            x: 66
+            y: 14
+            font.pixelSize: 36
+            font.weight: Font.Medium
+            text: "Omniflow"
+        }
+        QText {
+            anchors.right: parent.right
+            anchors.rightMargin: 24
+            y: 20
+            font.pixelSize: 28
+            color: page.stateColor
+            text: page.state === "up" ? "Up" : page.state === "degraded" ? "Degraded" : "No data"
+        }
+        Flow {
+            x: 24
+            y: 76
+            width: 612
+            spacing: 12
+            Repeater {
+                model: page.ready && page.ready.checks ? page.ready.checks : []
+                delegate: Rectangle {
+                    width: label.implicitWidth + 28
+                    height: 44
+                    radius: 22
+                    color: modelData.healthy ? "#1f3b2a" : "#4a1f1f"
+                    QText {
+                        id: label
+                        anchors.centerIn: parent
+                        font.pixelSize: 22
+                        color: modelData.healthy ? "#7dffb0" : "#ff9a9a"
+                        text: modelData.name + (modelData.latencyMs !== undefined ? "  " + modelData.latencyMs + " ms" : "")
+                    }
+                }
+            }
+        }
+    }
+
+    // Online now.
+    QNumber {
+        id: onlineNumber
+        x: 30
+        y: 262
+        height: 160
+        verticalAlignment: Text.AlignVCenter
+        font.pixelSize: 160
+        property real shown: page.online === null ? 0 : page.online
+        Behavior on shown { NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
+        text: page.online === null ? "--" : page.group(shown)
+    }
+    QText {
+        anchors.left: onlineNumber.right
+        anchors.leftMargin: 20
+        y: 300
+        font.pixelSize: 34
+        text: "online"
+    }
+    QText {
+        anchors.left: onlineNumber.right
+        anchors.leftMargin: 20
+        y: 346
+        font.pixelSize: 24
+        opacity: 0.5
+        text: page.nodesOnline === null ? "" : page.nodesOnline + " nodes up"
+    }
+
+    // The dashboard's money and orders.
+    Row {
+        x: 30
+        y: 530
+        spacing: 30
+        Item {
+            width: 315
+            height: 160
+            Rectangle {
+                anchors.fill: parent
+                radius: 20
+                color: "#ffffff"
+                opacity: 0.1
+            }
+            QText {
+                x: 20
+                y: 15
+                font.pixelSize: 24
+                opacity: 0.6
+                text: "Revenue" + (page.window ? " · " + page.window : "")
+            }
+            QNumber {
+                x: 20
+                y: 52
+                font.pixelSize: 64
+                text: page.revenue ? page.group(page.revenue.paidMinor / 100) : "--"
+            }
+            QText {
+                x: 20
+                y: 120
+                font.pixelSize: 22
+                opacity: 0.45
+                text: page.revenue ? page.revenue.currency : "set up omniflow_dashboard"
+            }
+        }
+        Item {
+            width: 315
+            height: 160
+            Rectangle {
+                anchors.fill: parent
+                radius: 20
+                color: "#ffffff"
+                opacity: 0.1
+            }
+            QText {
+                x: 20
+                y: 15
+                font.pixelSize: 24
+                opacity: 0.6
+                text: "Orders"
+            }
+            QNumber {
+                x: 20
+                y: 52
+                font.pixelSize: 64
+                text: page.orderCount === null ? "--" : page.group(page.orderCount)
+            }
+            Spark {
+                anchors.right: parent.right
+                anchors.rightMargin: 20
+                y: 96
+                width: 130
+                height: 48
+                lineWidth: 3
+                values: page.paymentSeries
+                tint: "#2ec5ff"
+            }
+        }
+    }
+
+    Timer {
+        interval: 15000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: page.refresh()
+    }
+}

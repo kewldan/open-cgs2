@@ -19,8 +19,8 @@ StockMain {
     property QtObject appController: stubs.appController
     property QtObject wifiManager: stubs.wifiManager
     property QtObject updateController: stubs.updateController
-    property QtObject alarmManager: stubs.alarmManager
-    property QtObject ringtoneManager: stubs.ringtoneManager
+    property RingtoneManager ringtoneManager: RingtoneManager {}
+    property AlarmManager alarmManager: AlarmManager { ringtones: root.ringtoneManager }
     property QtObject developerController: stubs.developerController
     property QtObject overLimitManager: stubs.overLimitManager
     property QtObject batteryManager: stubs.batteryManager
@@ -29,6 +29,11 @@ StockMain {
     property ListModel hourlyModel: airdataController.hourlyModel
     // Prices for our Crypto and Rates pages, added to the stock pages by extract-stock-ui.py.
     property Market market: Market {}
+
+    Ventilation {
+        sensor: root.airdataController.airCO2
+        ringtones: root.ringtoneManager
+    }
 
     Fireworks {
         parent: root.overlay

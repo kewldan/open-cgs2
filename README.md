@@ -45,12 +45,43 @@ Its files are Qingping's, so they are not in this repository: `scripts/bundle.sh
 `../stock/QingSnow2App` (or `STOCK_APP`) with `scripts/extract-stock-ui.py`, which also leaves out
 the translations and the language setting.
 
-Two pages of our own join the stock ones after the clock, in the stock cards' look: **Crypto**
-(BTC, ETH and SOL from Binance, with the last 24 hours) and **Rates** (the Central Bank of Russia's
-USD, EUR and CNY against the rouble, with the last 30 published days); tap a small card to bring it
-up. On New Year's Eve the last ten seconds are counted down over everything and fireworks play
+The summary page leads: the clock, the weather and CO2, temperature and humidity. The weather is
+Saint Petersburg's unless `/userdata/open-cgs2/location.json` says otherwise
+(`{"city": "…", "latitude": …, "longitude": …}`), merged from four Open-Meteo models (ECMWF, ICON,
+GFS, MET Norway) and wttr.in: the median temperature, the sky most sources agree on, 24 hours and
+7 days ahead, with Open-Meteo's air quality and UV. Alarms ring on the stock alarm pages, swelling
+over 30 s and waking the screen (kept in `/userdata/open-cgs2/alarms.json`); past 1000 ppm of CO2 a
+chime and a card ask you to open a window, again every 45 minutes until it drops below 850, and
+never before 8 am.
+
+Pages of our own join the stock ones after the clock, in the stock cards' look; tap a small card to
+bring it up:
+
+- **Crypto**: BTC, ETH and SOL from Binance, with the last 24 hours. With
+  `/userdata/open-cgs2/portfolio.json` (`{"BTC": 0.05, "ETH": {"amount": 1.2, "cost": 2400}}`, costs
+  in dollars and optional) it shows those coins instead, led by the portfolio's worth, its day and
+  its profit.
+- **Rates**: the Central Bank of Russia's USD, EUR and CNY against the rouble, with the last 30
+  published days.
+- **GitHub**: 15 weeks of contributions, the latest CI run of three repositories and stars and
+  followers. `/userdata/open-cgs2/github.json` (`{"user": "…", "token": "…", "repos": ["…"]}`) sets
+  them; a token counts private work and allows refreshes every 2 minutes.
+- **Omniflow**: whether it is up with each dependency, who is online on the VPN now, and the
+  dashboard's revenue and orders. It reads what panel fetches (below) under the names
+  `omniflow_ready` (`/readyz`), `remnawave` (Remnawave's `/api/system/stats` with its API token) and
+  `omniflow_dashboard` (`/v1/panel/overview/dashboard` with an admin session cookie).
+- **Spotify**: the cover, track and progress with previous, play/pause and next (Premium). Create
+  an app at developer.spotify.com with the redirect URI `http://127.0.0.1:8888/callback`, then run
+  `scripts/spotify-auth.py CLIENT_ID --push` with the device connected.
+
+On New Year's Eve the last ten seconds are counted down over everything and fireworks play
 until 00:15 (the screen's night starts at 1 am that night); a tap ends them, and anything in
 `/userdata/open-cgs2/fireworks` shows them at once.
+
+QML cannot send a cookie or every header, so panel fetches for it: `/userdata/open-cgs2/fetch.json`
+names requests, `{"NAME": {"url": "https://…", "headers": {"Authorization": "Bearer …"}, "every":
+60}}`, and each answer lands in `/run/open-cgs2/fetch/NAME.json`. Keep the tokens in these files
+only; they never leave the device.
 
 `ui/stock` stands in for what the stock app's C++ gave its QML: `Root.qml` runs the stock
 `main.qml` with the objects it reads, `Qing/Snow` has the enums, and `OpenCgs2` has the readings

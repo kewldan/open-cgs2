@@ -54,34 +54,6 @@ QtObject {
         function updateNow() {}
         function ignoreVersion() {}
     }
-    property QtObject alarmManager: QtObject {
-        property int alarmCount: 0
-        property var alarms: []
-        property var delayedAlarms: []
-        property bool hasAlarms: false
-        property string triggerAlarmId: ""
-        signal alarmsStatusChanged()
-        function stopAlarm() {}
-        function displayRepeatText(r) { return ""; }
-        function delayAlarm() {}
-        function skipDelayedAlarm(id) {}
-        function setAlarmEnable(id, on) {}
-        function removeAlarm(id) {}
-        function loadAlarms() {}
-        function editAlarm() {}
-    }
-    property QtObject ringtoneManager: QtObject {
-        property int overlimitVolume: 50
-        property int alarmClockVolume: 50
-        property bool isPlaying: false
-        property var ringtones: []
-        property string defaultRingtoneKey: ""
-        function stopPlay() {}
-        function playOverlimitVolumeSound() {}
-        function playAlarmVolumeSound() {}
-        function playAlarmRintone(k) {}
-        function getRingtoneName(k) { return ""; }
-    }
     property QtObject developerController: QtObject {
         property bool testMode: false
         property bool isAdbdServiceEnabled: true

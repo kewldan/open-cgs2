@@ -13,7 +13,9 @@ QtObject {
     property int tvocUnit: Global.IndexUnit
     property string tvocUnitString: "index"
     property bool isShowAppView: false
-    property int currentMainPageIndex: -1
+    // The summary (clock, weather, readings) first: the view shows the page after its current one.
+    property int currentMainPageIndex: 0
+    property bool is24HModel: true
     property string currentSensorNameOfDataPage: "airCO2"
     property bool isDebugMode: false
     property bool isWiFiDebugMode: false
@@ -38,7 +40,7 @@ QtObject {
     signal productUpdated()
 
     function is(what) { return false; }
-    function getAirUnit(name) { return ""; }
+    function getAirUnit(name) { return name === "Open a window" ? "ppm" : ""; }
     function getAirName(name) { return name; }
     function getDataPageSensors() { return ["airCO2", "airPM25", "airTVOC", "airTEMP", "airHUMI"]; }
     function setSensorValueOffset(name, value) {}

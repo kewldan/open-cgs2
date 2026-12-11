@@ -9,3 +9,6 @@ Market 1.0 Market.qml
 Spark 1.0 Spark.qml
 TickerPage 1.0 TickerPage.qml
 Fireworks 1.0 Fireworks.qml
+RingtoneManager 1.0 RingtoneManager.qml
+AlarmManager 1.0 AlarmManager.qml
+Ventilation 1.0 Ventilation.qml

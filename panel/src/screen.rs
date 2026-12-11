@@ -2,8 +2,9 @@
 //! (sensord's reading) with the app's curve, smoothing and ramp, or stays at the level in
 //! screen.json. On battery the screen goes off after 5 minutes without a touch (`idle` in
 //! screen.json), and plugging or unplugging the charger lights it. A screen lit at midnight goes
-//! off until 8 am (at 1 am on New Year's night, after the fireworks). A short press of the power key switches the screen; holding it for 1.5 s lights
-//! a dark screen, or powers the device off.
+//! off until 8 am (at 1 am on New Year's night, after the fireworks). A short press of the power
+//! key switches the screen; holding it for 1.5 s lights a dark screen, or powers the device off.
+//! An alarm lights it by creating /run/open-cgs2/wake.
 use crate::log;
 use serde_json::Value;
 use std::io::Read;
@@ -19,6 +20,8 @@ const SENSORS: &str = "/run/open-cgs2/sensors";
 const PREFS: &str = "/userdata/open-cgs2/screen.json";
 /// Marks a screen turned off at midnight, so that it comes back on when the night ends.
 const NIGHT_OFF: &str = "/run/open-cgs2/night-off";
+/// Created by the screen when an alarm rings: lights the screen, night or not.
+const WAKE: &str = "/run/open-cgs2/wake";
 /// Minutes after local midnight when the night ends.
 const NIGHT_END: u32 = 8 * 60;
 const EV_KEY: u16 = 1;
@@ -253,6 +256,9 @@ pub fn run() {
             continue;
         }
         next += Duration::from_secs(1);
+        if std::fs::remove_file(WAKE).is_ok() && lit() != Some(true) {
+            set(true, "alarm");
+        }
         let (light, plugged) = room();
         let current = LEVEL.load(Ordering::Relaxed) as i32;
         if !prefs.auto {

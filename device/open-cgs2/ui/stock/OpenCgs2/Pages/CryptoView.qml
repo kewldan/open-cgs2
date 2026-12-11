@@ -3,7 +3,7 @@ import ".."
 
 // Coins against the dollar, a page of the stock screen's main pages.
 TickerPage {
-    items: market.coins
+    items: market.cryptoItems
     live: market.coinsLive
     period: "24 h"
 }
