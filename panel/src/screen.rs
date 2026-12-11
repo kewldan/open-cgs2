@@ -1,7 +1,8 @@
 //! Screen power and brightness, as the stock app handled them. The level follows the room's light
 //! (sensord's reading) with the app's curve, smoothing and ramp, or stays at the level in
 //! screen.json. On battery the screen goes off after 5 minutes without a touch (`idle` in
-//! screen.json), and plugging or unplugging the charger lights it. A screen lit at midnight goes
+//! screen.json; `idle_charging` does the same on the charger), and plugging or unplugging the
+//! charger lights it. The settings' Screen pages write screen.json, read again when it changes. A screen lit at midnight goes
 //! off until 8 am (at 1 am on New Year's night, after the fireworks). A short press of the power
 //! key switches the screen; holding it for 1.5 s lights a dark screen, or powers the device off.
 //! An alarm lights it by creating /run/open-cgs2/wake.
@@ -48,6 +49,8 @@ struct Prefs {
     level: u32,
     /// Minutes without a touch before the screen turns off on battery; None keeps it on.
     idle: Option<u64>,
+    /// The same on the charger.
+    idle_charging: Option<u64>,
 }
 
 impl Prefs {
@@ -59,7 +62,13 @@ impl Prefs {
                 Value::Null => Some(5),
                 i => i.as_u64().filter(|m| *m > 0),
             },
+            idle_charging: v["idle_charging"].as_u64().filter(|m| *m > 0),
         }
+    }
+
+    /// When screen.json last changed, to read it again.
+    fn changed() -> Option<std::time::SystemTime> {
+        std::fs::metadata(PREFS).and_then(|m| m.modified()).ok()
     }
 
     fn load() -> Prefs {
@@ -260,7 +269,10 @@ pub fn run() {
         set(true, "boot");
     }
     active();
-    let prefs = Prefs::load();
+    let mut prefs = Prefs::load();
+    let mut prefs_at = Prefs::changed();
+    // A level set by hand is reached at once rather than at the ramp's pace.
+    let mut fast = false;
     let mut prev = local_time().map(|(n, _)| n);
     let mut filter = LightFilter::default();
     let mut target: Option<i32> = None;
@@ -271,8 +283,9 @@ pub fn run() {
         thread::sleep(if target.is_some() { RAMP_TICK } else { next.saturating_duration_since(Instant::now()) });
         if let Some(t) = target {
             let current = LEVEL.load(Ordering::Relaxed) as i32;
-            let step = if t > current { RAMP_STEP } else { -RAMP_STEP };
-            let level = if (current + step - t).abs() < RAMP_STEP { t } else { current + step };
+            let size = if fast { ((t - current).abs() / 8).max(RAMP_STEP) } else { RAMP_STEP };
+            let step = if t > current { size } else { -size };
+            let level = if (current + step - t).abs() < size { t } else { current + step };
             LEVEL.store(level as u32, Ordering::Relaxed);
             if level == t {
                 target = None;
@@ -285,6 +298,18 @@ pub fn run() {
             continue;
         }
         next += Duration::from_secs(1);
+        if Prefs::changed() != prefs_at {
+            prefs_at = Prefs::changed();
+            let new = Prefs::load();
+            fast = !new.auto;
+            if new != prefs {
+                log(format!("screen: {new:?}"));
+            }
+            prefs = new;
+            if fast && lit() != Some(true) {
+                set(true, "brightness set");
+            }
+        }
         if std::fs::remove_file(WAKE).is_ok() && lit() != Some(true) {
             set(true, "alarm");
         }
@@ -295,14 +320,20 @@ pub fn run() {
         } else if let Some(lux) = light {
             let want = level_for(filter.update(lux, Instant::now()));
             target = ((want - current).abs() >= 10).then_some(want);
+            fast = false;
         }
         if plugged.is_some() && charging.is_some() && plugged != charging {
             set(true, if plugged == Some(true) { "charger plugged in" } else { "charger unplugged" });
         }
         charging = plugged.or(charging);
         let idle = ACTIVE.lock().unwrap().map_or(Duration::ZERO, |t| t.elapsed());
-        if lit() == Some(true) && charging == Some(false) && prefs.idle.is_some_and(|m| idle >= Duration::from_secs(m * 60)) {
-            set(false, "idle on battery");
+        let limit = match charging {
+            Some(false) => prefs.idle,
+            Some(true) => prefs.idle_charging,
+            None => None,
+        };
+        if lit() == Some(true) && limit.is_some_and(|m| idle >= Duration::from_secs(m * 60)) {
+            set(false, if charging == Some(true) { "idle on the charger" } else { "idle on battery" });
         }
         let now = local_time();
         if let (Some(p), Some((n, new_year))) = (prev, now) {
@@ -337,8 +368,11 @@ mod tests {
 
     #[test]
     fn reads_prefs_with_defaults() {
-        assert_eq!(Prefs::from_json(&json!({})), Prefs { auto: true, level: 500, idle: Some(5) });
-        assert_eq!(Prefs::from_json(&json!({"auto": false, "level": 5000, "idle": 0})), Prefs { auto: false, level: 1000, idle: None });
+        assert_eq!(Prefs::from_json(&json!({})), Prefs { auto: true, level: 500, idle: Some(5), idle_charging: None });
+        assert_eq!(
+            Prefs::from_json(&json!({"auto": false, "level": 5000, "idle": 0, "idle_charging": 15})),
+            Prefs { auto: false, level: 1000, idle: None, idle_charging: Some(15) }
+        );
     }
 
     #[test]

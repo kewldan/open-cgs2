@@ -46,13 +46,14 @@ calibrates itself against the lowest level it sees each week.
 ## Screen
 
 `panel` keeps the backlight: it follows the room's light, the power key switches the screen, and
-holding the key for 1.5 s powers the device off. `/userdata/open-cgs2/screen.json`, read when
-`panel` starts, changes that:
+holding the key for 1.5 s powers the device off. `/userdata/open-cgs2/screen.json`, which the
+screen's Settings → Screen pages write and `panel` reads again when it changes, changes that:
 
 | Key | Default | |
 |---|---|---|
 | `auto` | `true` | Follow the room's light; `false` keeps `level`. |
 | `level` | `500` | Backlight level, 20 to 1000. |
 | `idle` | `5` | Minutes without a touch before the screen turns off on battery; `0` keeps it on. |
+| `idle_charging` | `0` | The same on the charger. |
 
 The screen also goes off at midnight and comes back at 8 am.
