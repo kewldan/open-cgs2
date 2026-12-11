@@ -104,8 +104,8 @@ def stock_files(elf):
 # Stock files not extracted: the translations, the language page and its pictures.
 DROP = ("LANG_", "Modules/Language/")
 
-# The summary's lower row: the outdoor AQI, then indoor CO2 and temperature in place of the UV
-# index and the no-driving day (a Beijing rule).
+# The summary's lower row: indoor humidity, CO2 and temperature, one reading a card, in place of
+# the outdoor AQI, the UV index and the no-driving day (a Beijing rule).
 SUMMARY_OLD = b"""                Card {
                     id: uvCard
                     enabled: false
@@ -135,8 +135,24 @@ SUMMARY_NEW = b"""                Card {
                     id: indoorCard
                     color: airdataController.airTEMP.evalutionColor
                     text: airdataController.airTEMP.valueString + "\xc2\xb0"
-                    name: airdataController.airHUMI.valueString + " %"
+                    name: "Temp"
                     onClicked: openPage("qrc:/History/TEMP/TEMPHistoryPage.qml")
+                }"""
+
+# The AQI card that opens the row, which becomes humidity.
+AQI_OLD = b"""                Card {
+                    id: aqiCard
+                    color: locationController.weatherData.aqiColor
+                    text: locationController.weatherData.isValid ? locationController.weatherData.aqi : "- -"
+                    onClicked: openPage("qrc:/Forecast/AQI/AQIPage.qml")
+                    name: qsTr("AQI")
+                }"""
+AQI_NEW = b"""                Card {
+                    id: humidityCard
+                    color: airdataController.airHUMI.evalutionColor
+                    text: airdataController.airHUMI.valueString + "%"
+                    name: "Humidity"
+                    onClicked: openPage("qrc:/History/HUMI/HUMIHistoryPage.qml")
                 }"""
 
 # Our pages among the stock main pages, after the readings (ui/stock/OpenCgs2/Pages).
@@ -151,11 +167,28 @@ OUR_PAGES = b"".join(b"""
 # (file, stock text, replacement): each must match once, or the stock app has changed under us.
 PATCHES = [
     ("Main/Views/Summary/SummaryView.qml", SUMMARY_OLD, SUMMARY_NEW),
+    ("Main/Views/Summary/SummaryView.qml", AQI_OLD, AQI_NEW),
     ("Main/MainPage.qml",
      b"""                        source: "qrc:/Main/Views/AirDatas/AirDatasView.qml"
                     }""",
      b"""                        source: "qrc:/Main/Views/AirDatas/AirDatasView.qml"
                     }""" + OUR_PAGES),
+    # The small cards under the clock centre their text on the whole card, so a wide value such as
+    # "22.5°" runs into the level line on the left; centre it on the space right of the line.
+    ("Main/Views/Summary/Card.qml",
+     b"""    Item {
+        height: 90
+        width: parent.width
+        anchors.centerIn: parent
+        anchors.verticalCenterOffset: cardControl.itemVerticalCenterOffset""",
+     b"""    Item {
+        height: 90
+        anchors.left: hideLevelLine ? parent.left : line.right
+        anchors.leftMargin: hideLevelLine ? 0 : 4
+        anchors.right: parent.right
+        anchors.rightMargin: hideLevelLine ? 0 : 14
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: cardControl.itemVerticalCenterOffset"""),
     ("Setting/SettingMenu.qml",
      b"""            /* \xe7\xb3\xbb\xe7\xbb\x9f\xe8\xaf\xad\xe8\xa8\x80 */
             SettingItem {

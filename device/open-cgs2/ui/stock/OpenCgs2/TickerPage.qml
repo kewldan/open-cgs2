@@ -214,17 +214,23 @@ Item {
                     text: card.t.symbol
                 }
                 QText {
+                    id: change
                     x: 20
-                    y: 100
+                    anchors.verticalCenter: spark.verticalCenter
                     font.pixelSize: 24
                     color: page.trendColor(card.t)
                     text: card.t.changeText || ""
                 }
+                // The trend after the change, never under it: its own width where there is room,
+                // what is left otherwise, and gone when that is too little to read.
                 Spark {
+                    id: spark
+                    readonly property real room: card.width - 20 - (change.x + change.implicitWidth + 16)
                     anchors.right: parent.right
                     anchors.rightMargin: 20
                     y: 96
-                    width: card.narrow ? 70 : 120
+                    width: Math.max(0, Math.min(card.narrow ? 70 : 120, room))
+                    visible: width >= 40
                     height: 44
                     lineWidth: 3
                     values: card.t.history

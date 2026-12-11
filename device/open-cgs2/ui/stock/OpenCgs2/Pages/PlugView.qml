@@ -155,6 +155,7 @@ Item {
                         text: modelData.name
                     }
                     QNumber {
+                        id: reading
                         x: 22
                         y: 52
                         font.pixelSize: 54
@@ -163,7 +164,7 @@ Item {
                     QText {
                         anchors.right: parent.right
                         anchors.rightMargin: 22
-                        y: 82
+                        anchors.baseline: reading.baseline
                         font.pixelSize: 24
                         opacity: 0.55
                         text: modelData.unit

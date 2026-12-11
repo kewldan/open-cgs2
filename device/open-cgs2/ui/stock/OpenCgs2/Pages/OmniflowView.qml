@@ -6,7 +6,8 @@ import "../cache.js" as Cache
 // Omniflow: whether it is up and each dependency with it, who is online on the VPN now, and the
 // money and orders of the dashboard's window. The answers come from panel's fetcher
 // (/run/open-cgs2/fetch), set up in /userdata/open-cgs2/fetch.json under these names:
-//   omniflow_ready      GET https://HOST/readyz (public)
+//   omniflow_ready      GET https://HOST/readyz (public), or /healthz where only that is exposed
+//                       (up or down, without the dependencies)
 //   remnawave           GET https://PANEL/api/system/stats, "Authorization": "Bearer API_TOKEN"
 //   omniflow_dashboard  GET https://HOST/v1/panel/overview/dashboard, "Cookie": "__Host-omniflow_admin=…"
 Item {
@@ -51,7 +52,7 @@ Item {
         dashboard = dashboard || v.dashboard;
     })
 
-    readonly property string state: !ready ? "unknown" : ready.status === "ready" ? "up" : "degraded"
+    readonly property string state: !ready ? "unknown" : ready.status === "ready" || ready.status === "ok" ? "up" : "degraded"
     readonly property color stateColor: state === "up" ? "#00d55b" : state === "degraded" ? "#ff4b4b" : "#888888"
     readonly property var online: {
         var r = stats && stats.response ? stats.response : stats;
@@ -114,7 +115,7 @@ Item {
         Rectangle {
             id: beacon
             x: 24
-            y: 26
+            anchors.verticalCenter: title.verticalCenter
             width: 26
             height: 26
             radius: 13
@@ -127,6 +128,7 @@ Item {
             }
         }
         QText {
+            id: title
             x: 66
             y: 14
             font.pixelSize: 36
@@ -136,10 +138,20 @@ Item {
         QText {
             anchors.right: parent.right
             anchors.rightMargin: 24
-            y: 20
+            anchors.baseline: title.baseline
             font.pixelSize: 28
             color: page.stateColor
             text: page.state === "up" ? "Up" : page.state === "degraded" ? "Degraded" : "No data"
+        }
+        // Where only /healthz is reachable there are no checks to list: what it says instead.
+        QText {
+            x: 24
+            y: 84
+            font.pixelSize: 24
+            opacity: 0.6
+            visible: !!page.ready && !page.ready.checks
+            text: !page.ready ? "" : (page.ready.status === "ok" ? "API alive" : "API: " + page.ready.status)
+                  + (page.ready.version ? "   ·   " + page.ready.version : "")
         }
         Flow {
             x: 24
@@ -193,10 +205,12 @@ Item {
         text: page.nodesOnline === null ? "" : page.nodesOnline + " nodes up"
     }
 
-    // The dashboard's money and orders.
+    // The dashboard's money and orders, only where omniflow_dashboard is fetched: nothing else has
+    // them, and empty cards would only say so.
     Row {
         x: 30
         y: 530
+        visible: !!page.dashboard
         spacing: 30
         Item {
             width: 315

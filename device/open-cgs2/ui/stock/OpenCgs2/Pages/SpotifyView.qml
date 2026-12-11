@@ -1,5 +1,4 @@
 import QtQuick 2.14
-import QtQuick.Shapes 1.14
 import QtGraphicalEffects 1.12
 import Qing.Controls 1.0
 
@@ -22,6 +21,19 @@ Item {
     property real position: 0
 
     function restore() {}
+
+    // The smallest cover still as large as the 300 px it is shown at, from Spotify's Fastly
+    // CDN: i.scdn.co (Akamai), the address the API gives, does not answer from some networks.
+    function coverUrl(images) {
+        if (!images || !images.length)
+            return "";
+        var best = images[0];
+        images.forEach(function(i) {
+            if (i.width >= 300 && i.width < best.width)
+                best = i;
+        });
+        return best.url.replace("https://i.scdn.co/image/", "https://image-cdn-fa.spotifycdn.com/image/");
+    }
 
     function request(method, url, body, done) {
         var x = new XMLHttpRequest();
@@ -72,7 +84,7 @@ Item {
                 }
                 var it = v.item, images = it.album ? it.album.images : (it.images || []);
                 var t = { title: it.name, artist: it.artists ? it.artists.map(function(a) { return a.name; }).join(", ") : (it.show ? it.show.name : ""),
-                          album: it.album ? it.album.name : "", cover: images.length > 0 ? images[0].url : "",
+                          album: it.album ? it.album.name : "", cover: coverUrl(images),
                           duration: it.duration_ms, progress: v.progress_ms, playing: v.is_playing };
                 if (it.id !== trackId) {
                     trackId = it.id;
@@ -295,36 +307,41 @@ Item {
                     scale: tap.pressed ? 0.9 : 1
                     Behavior on scale { NumberAnimation { duration: 120 } }
                 }
-                // The icon: two triangles and a bar for skips, a triangle or two bars for play.
-                Shape {
+                // The icon: a triangle and a bar for skips, a triangle or two bars for play. A Canvas,
+                // as the device's Shape left the skip triangle out.
+                Canvas {
                     id: icon
                     anchors.centerIn: parent
                     width: 44
                     height: 44
                     readonly property color ink: modelData === "toggle" ? "#000000" : "#ffffff"
-                    readonly property bool flip: modelData === "previous"
                     readonly property bool playing: page.track !== null && page.track.playing
-                    asynchronous: true
-                    layer.enabled: true
-                    layer.samples: 4
-                    transform: Scale { origin.x: 22; xScale: icon.flip ? -1 : 1 }
-                    ShapePath {
-                        fillColor: icon.ink
-                        strokeColor: "transparent"
-                        PathPolyline {
-                            path: modelData === "toggle"
-                                  ? (icon.playing ? [Qt.point(6, 2), Qt.point(18, 2), Qt.point(18, 42), Qt.point(6, 42), Qt.point(6, 2)]
-                                                           : [Qt.point(10, 2), Qt.point(42, 22), Qt.point(10, 42), Qt.point(10, 2)])
-                                  : [Qt.point(4, 6), Qt.point(30, 22), Qt.point(4, 38), Qt.point(4, 6)]
+                    onInkChanged: requestPaint()
+                    onPlayingChanged: requestPaint()
+                    onPaint: {
+                        var c = getContext("2d");
+                        c.reset();
+                        if (modelData === "previous") {
+                            c.translate(44, 0);
+                            c.scale(-1, 1);
                         }
-                    }
-                    ShapePath {
-                        fillColor: icon.ink
-                        strokeColor: "transparent"
-                        PathPolyline {
-                            path: modelData === "toggle"
-                                  ? (icon.playing ? [Qt.point(26, 2), Qt.point(38, 2), Qt.point(38, 42), Qt.point(26, 42), Qt.point(26, 2)] : [])
-                                  : [Qt.point(32, 6), Qt.point(39, 6), Qt.point(39, 38), Qt.point(32, 38), Qt.point(32, 6)]
+                        c.fillStyle = ink;
+                        function poly(points) {
+                            c.beginPath();
+                            c.moveTo(points[0][0], points[0][1]);
+                            for (var k = 1; k < points.length; k++)
+                                c.lineTo(points[k][0], points[k][1]);
+                            c.closePath();
+                            c.fill();
+                        }
+                        if (modelData !== "toggle") {
+                            poly([[4, 6], [30, 22], [4, 38]]);
+                            poly([[32, 6], [39, 6], [39, 38], [32, 38]]);
+                        } else if (playing) {
+                            poly([[6, 2], [18, 2], [18, 42], [6, 42]]);
+                            poly([[26, 2], [38, 2], [38, 42], [26, 42]]);
+                        } else {
+                            poly([[10, 2], [42, 22], [10, 42]]);
                         }
                     }
                 }
