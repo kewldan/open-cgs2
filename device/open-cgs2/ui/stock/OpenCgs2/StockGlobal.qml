@@ -19,8 +19,6 @@ QtObject {
     property string miioMAC: ""
     property string miioDID: ""
     property string miioKEY: ""
-    property var thirdMqttList: []
-    property int thirdMqttState: Global.THIRD_DISABLED
     property string mqttStateString: ""
     property var mqttInfo: ({})
     property var offsetList: []

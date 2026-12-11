@@ -1,8 +1,8 @@
 //! What the stock screen loses and how it changes on the way out of QingSnow2App.
 
 /// Stock files not extracted: the translations, and the pages taken out of the settings (the
-/// language, the two Qingping apps, the triggered alerts, the system update, the grading standard
-/// and the units) with their pictures.
+/// language, the two Qingping apps, the triggered alerts, the system update, the grading standard,
+/// the units and the private cloud) with their pictures.
 pub const DROP: &[&str] = &[
     "LANG_",
     "Modules/Language/",
@@ -23,6 +23,8 @@ pub const DROP: &[&str] = &[
     "setting/icon/upgrade.png",
     "setting/icon/standard.png",
     "setting/icon/unit.png",
+    "Modules/ThirdMQTT/",
+    "setting/icon/private.png",
 ];
 
 /// Extracted all the same: the alert itself, which our "Open a window" shows, and a picture the
@@ -368,5 +370,19 @@ import "qrc:/OpenCgs2"
 "#,
         r#"        BatteryIcon {
 "#,
+    ),
+    // Settings without the private cloud (a Qingping MQTT server's details, read-only, which
+    // open-cgs2 does not use; Home Assistant's broker is in config.json). Its page is in DROP.
+    (
+        "Setting/SettingMenu.qml",
+        r#"            /* 私有化信息界面 */
+            SettingItem {
+                icon: "qrc:/setting/icon/private.png"
+                name: qsTr("Private Cloud")
+                onClicked: gotoPage("qrc:/Modules/ThirdMQTT/ThirdMqttPage.qml")
+//                visible: global.thirdMqttList.length > 0
+            }
+"#,
+        "",
     ),
 ];

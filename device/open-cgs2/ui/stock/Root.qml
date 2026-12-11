@@ -1,5 +1,6 @@
 import QtQuick 2.14
 import QtQml.Models 2.14
+import Qt.labs.settings 1.0
 import Qing.Controls 1.0
 import "OpenCgs2"
 
@@ -23,7 +24,19 @@ StockMain {
     property AlarmManager alarmManager: AlarmManager { ringtones: root.ringtoneManager }
     property QtObject developerController: stubs.developerController
     property QtObject overLimitManager: stubs.overLimitManager
-    property QtObject batteryManager: stubs.batteryManager
+    // The battery, from sensord's readings; whether the status bar shows its number is kept.
+    property QtObject batteryManager: QtObject {
+        id: battery
+        property bool isShowBatteryPrecentage: true
+        readonly property bool isCharging: root.airdataController.charging
+        readonly property int capacity: Math.max(0, root.airdataController.battery)
+        property int voltage: 0
+        property int current: 0
+    }
+    Settings {
+        fileName: "/userdata/open-cgs2/screen-prefs.ini"
+        property alias batteryPercentage: battery.isShowBatteryPrecentage
+    }
     property QtObject buttonManager: stubs.buttonManager
     property QtObject qmlUtils: stubs.qmlUtils
     property ListModel hourlyModel: airdataController.hourlyModel

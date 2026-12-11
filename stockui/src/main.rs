@@ -33,8 +33,8 @@ fn main() {
     }
     let elf = std::fs::read(&app).unwrap_or_else(|e| fail(format!("{app}: {e}")));
     let url = url.unwrap_or_else(|| {
-        let dir = std::path::absolute(outdir.as_deref().unwrap()).unwrap_or_else(|e| fail(e));
-        format!("file://{}/", dir.display())
+        let Some(dir) = outdir.as_deref() else { fail("--tar needs --url") };
+        format!("file://{}/", std::path::absolute(dir).unwrap_or_else(|e| fail(e)).display())
     });
     let files = stockui::screen_files(&elf, &url).unwrap_or_else(|e| fail(e));
     if let Some(tar) = tar {

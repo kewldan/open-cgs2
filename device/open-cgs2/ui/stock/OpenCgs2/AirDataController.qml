@@ -8,6 +8,9 @@ QtObject {
     id: controller
     readonly property string sensorsUrl: "file:///run/open-cgs2/sensors"
     property bool live: false
+    // The battery as sensord reads it: percent (-1 before the first reading) and whether it charges.
+    property int battery: -1
+    property bool charging: false
 
     property Sensor airTEMP: Sensor {
         airType: Global.AIR_TEMP; name: "Temp"; unitString: "°C"
@@ -197,6 +200,9 @@ QtObject {
         airPM25.rawValue = r.pm25;
         airPM10.rawValue = r.pm10;
         airNoise.rawValue = r.noise;
+        if (typeof r.battery === "number")
+            battery = r.battery;
+        charging = r.charging === true;
     }
 
     property Timer poll: Timer {

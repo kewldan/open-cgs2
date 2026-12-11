@@ -41,13 +41,6 @@ QtObject {
     property QtObject overLimitManager: QtObject {
         function stopPlay() {}
     }
-    property QtObject batteryManager: QtObject {
-        property bool isShowBatteryPrecentage: true
-        property bool isCharging: false
-        property int capacity: 100
-        property int voltage: 0
-        property int current: 0
-    }
     property QtObject buttonManager: QtObject {
         signal pressButton()
         signal releaseButton()

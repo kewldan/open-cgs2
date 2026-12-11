@@ -4,13 +4,17 @@ import Qing.Controls 1.0
 // The status bar's battery, in place of the stock percentage and picture (patched into
 // Main/Header/HeaderBar.qml by stockui): the charge as a number inside it. A solid white battery
 // with a dark number; green with a white number and a bolt while charging; at 20% and below grey,
-// with the charge as a red sliver from the left.
+// with the charge as a red sliver from the left. Without the number (Settings → Battery
+// Percentage) the charge is a white fill on grey, as a plain battery icon.
 Item {
     id: battery
     readonly property int charge: Math.max(0, Math.min(100, batteryManager.capacity || 0))
     readonly property bool charging: batteryManager.isCharging === true
     readonly property bool low: !charging && charge <= 20
-    readonly property color body: charging ? "#34c759" : low ? "#8e8e93" : "#ffffff"
+    // Settings → Battery Percentage off: no number, the charge as a fill instead.
+    readonly property bool number: batteryManager.isShowBatteryPrecentage
+    readonly property bool sliver: low || !number
+    readonly property color body: charging ? "#34c759" : sliver ? "#8e8e93" : "#ffffff"
     readonly property color ink: charging || low ? "#ffffff" : "#333333"
 
     Item {
@@ -27,9 +31,9 @@ Item {
             color: battery.body
             Behavior on color { ColorAnimation { duration: 300 } }
 
-            // The red sliver of a low battery: a rounded red shell cut straight at the charge.
+            // The charge from the left (red when low): a rounded shell cut straight at the charge.
             Item {
-                visible: battery.low
+                visible: battery.sliver && !battery.charging
                 width: Math.max(8, shell.width * battery.charge / 100)
                 height: parent.height
                 clip: true
@@ -37,13 +41,15 @@ Item {
                     width: shell.width
                     height: shell.height
                     radius: shell.radius
-                    color: "#ff3b30"
+                    color: battery.low ? "#ff3b30" : "#ffffff"
                 }
             }
             Row {
                 anchors.centerIn: parent
                 spacing: 1
+                visible: battery.number || battery.charging
                 QText {
+                    visible: battery.number
                     anchors.verticalCenter: parent.verticalCenter
                     font.pixelSize: battery.charge === 100 && battery.charging ? 20 : 22
                     font.weight: Font.Medium
