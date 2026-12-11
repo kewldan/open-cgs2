@@ -9,7 +9,11 @@
    with) and, with --push, puts it on the device over adb as /userdata/open-cgs2/spotify.json,
    readable by root only.
 
+With --from-device it signs in again with the app already on the device (a new sign-in for new
+permissions), taking its client ID and secret from there without showing them.
+
 Usage: scripts/spotify-auth.py CLIENT_ID [--push] [--out spotify.json]
+       scripts/spotify-auth.py --from-device [--out spotify.json]
 """
 
 import argparse
@@ -61,11 +65,18 @@ def wait_for_code(state):
 
 def main():
     parser = argparse.ArgumentParser(description="Signs the screen's Spotify page in.")
-    parser.add_argument("client_id")
+    parser.add_argument("client_id", nargs="?")
+    parser.add_argument("--from-device", action="store_true", help="reuse the app on the device and put the new sign-in back")
     parser.add_argument("--push", action="store_true", help=f"put it on the device as {DEVICE_PATH}")
     parser.add_argument("--out", default="spotify.json")
     args = parser.parse_args()
-    secret = getpass.getpass("Client secret: ").strip()
+    if args.from_device:
+        old = json.loads(subprocess.run(["adb", "shell", f"cat {DEVICE_PATH}"], check=True, capture_output=True).stdout)
+        args.client_id, secret, args.push = old["client_id"], old["client_secret"], True
+    elif args.client_id:
+        secret = getpass.getpass("Client secret: ").strip()
+    else:
+        parser.error("give CLIENT_ID or --from-device")
     state = secrets.token_urlsafe(16)
     url = "https://accounts.spotify.com/authorize?" + urllib.parse.urlencode({
         "client_id": args.client_id, "response_type": "code", "redirect_uri": REDIRECT,
@@ -91,8 +102,8 @@ def main():
     print(f"Saved {args.out}")
     if args.push:
         subprocess.run(["adb", "push", args.out, DEVICE_PATH], check=True, stdout=subprocess.DEVNULL)
-        subprocess.run(["adb", "shell", f"chmod 600 {DEVICE_PATH}"], check=True)
-        print(f"On the device as {DEVICE_PATH}; the Spotify page picks it up when the screen restarts")
+        subprocess.run(["adb", "shell", f"chmod 600 {DEVICE_PATH}; killall qmlscene"], check=True)
+        print(f"On the device as {DEVICE_PATH}; the screen restarts with it")
 
 
 if __name__ == "__main__":

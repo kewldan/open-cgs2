@@ -77,22 +77,31 @@ Item {
         x.send("grant_type=refresh_token&refresh_token=" + encodeURIComponent(config.refresh_token));
     }
 
+    // The player's state (/me/player, which follows pauses and skips more closely than
+    // /me/player/currently-playing). Only Spotify's "nothing plays" clears the track: a failed or
+    // throttled request, or the moment between two tracks, keeps the last one.
+    property int misses: 0
     function poll() {
         withToken(function() {
-            var x = request("GET", "https://api.spotify.com/v1/me/player/currently-playing?additional_types=episode", function(status, v) {
+            var x = request("GET", "https://api.spotify.com/v1/me/player?additional_types=episode", function(status, v) {
                 if (status === 401) {
                     accessToken = "";
                     return;
                 }
-                if (status === 204 || !v || !v.item) {
-                    track = null;
+                if (status === 204 || (status === 200 && v && !v.item && !v.is_playing)) {
+                    // Twice in a row, so one odd answer does not blank the page.
+                    if (++misses >= 2)
+                        track = null;
                     return;
                 }
+                if (status !== 200 || !v || !v.item)
+                    return;
+                misses = 0;
                 var it = v.item, images = it.album ? it.album.images : (it.images || []);
-                trackId = it.id;
+                trackId = it.id || it.uri || it.name;
                 track = { title: it.name, artist: it.artists ? it.artists.map(function(a) { return a.name; }).join(", ") : (it.show ? it.show.name : ""),
                           album: it.album ? it.album.name : "", cover: coverUrl(images),
-                          duration: it.duration_ms, progress: v.progress_ms, playing: v.is_playing, at: Date.now() };
+                          duration: it.duration_ms, progress: v.progress_ms || 0, playing: v.is_playing === true, at: Date.now() };
             });
             x.setRequestHeader("Authorization", "Bearer " + accessToken);
             x.send();
