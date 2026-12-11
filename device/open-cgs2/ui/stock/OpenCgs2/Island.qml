@@ -1,0 +1,424 @@
+import QtQuick 2.14
+import QtGraphicalEffects 1.12
+import Qt.labs.settings 1.0
+import Qing.Controls 1.0
+import "island"
+
+// The island: a black pill at the top of the main pages that shows what is going on, one thing at
+// a time, most pressing first: an update (update.sh), a snoozed alarm, what Spotify plays, CO2 past
+// the window limit. It grows into a card for a few seconds when something new happens and on a
+// tap, and shrinks back; between sizes it moves on a spring, and its content fades and scales over.
+// Hidden away from the main pages (stock main.qml and MainPage.qml bind windowDepth and mainDepth,
+// patched in by stockui) and while the screen is off.
+Item {
+    id: island
+    width: 720
+    height: 200
+
+    // The stock stacks' depths: 1 and 1 on the main pages.
+    property int windowDepth: 1
+    property int mainDepth: 1
+    property bool expanded: false
+    // /run/open-cgs2/update.json: {state, version, from, at}.
+    property var update: null
+    property double now: Date.now()
+    readonly property int co2Limit: 1000
+
+    readonly property var snoozed: alarmManager.delayedAlarms.length ? alarmManager.delayedAlarms[0] : null
+    readonly property real co2: airdataController.airCO2.rawValue === undefined || airdataController.airCO2.rawValue === null ? 0 : airdataController.airCO2.rawValue
+    readonly property bool updateShown: update !== null && (
+        ["downloading", "installing", "restarting"].indexOf(update.state) >= 0 ||
+        (update.state === "done" && now / 1000 - update.at < 600 && seen.updateAt !== update.at) ||
+        (update.state === "failed" && now / 1000 - update.at < 600 && seen.updateAt !== update.at))
+    // What is shown: "update", "alarm", "music", "co2" or "".
+    readonly property string kind: updateShown ? "update" : snoozed ? "alarm" : spotify.playing ? "music" : co2 >= co2Limit ? "co2" : ""
+    readonly property bool shown: kind !== "" && windowDepth === 1 && mainDepth === 1 && screenManager.isScreenOn
+    // Changes when there is something new to show: the island grows for a moment.
+    readonly property string news: kind + "|" + (kind === "update" ? update.state : kind === "music" ? spotify.trackId : kind === "alarm" ? snoozed.alarmId : "")
+
+    readonly property color accent: kind === "music" ? "#1ed760"
+        : kind === "alarm" ? "#ff9f0a"
+        : kind === "co2" ? "#ffc22d"
+        : update && update.state === "failed" ? "#ff453a"
+        : update && update.state === "done" ? "#32d74b" : "#2d9bff"
+
+    function clock(ms) {
+        var s = Math.max(0, Math.floor(ms / 1000));
+        return Math.floor(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + s % 60;
+    }
+    function hhmm(t) {
+        var d = new Date(t);
+        return d.getHours() + ":" + (d.getMinutes() < 10 ? "0" : "") + d.getMinutes();
+    }
+
+    Settings {
+        id: seen
+        fileName: "/userdata/open-cgs2/island.ini"
+        // The update result already looked at, by its time.
+        property double updateAt: 0
+    }
+
+    onNewsChanged: {
+        if (!shown)
+            return;
+        expanded = true;
+        collapse.interval = 4000;
+        collapse.restart();
+        glow.restart();
+    }
+    onShownChanged: if (!shown) expanded = false
+    Timer {
+        id: collapse
+        interval: 4000
+        onTriggered: island.expanded = false
+    }
+    // Seconds for the alarm's countdown and the music's progress, only while they are on show.
+    Timer {
+        interval: 1000
+        repeat: true
+        running: island.shown && (island.kind === "alarm" || island.kind === "music" && island.expanded)
+        onTriggered: island.now = Date.now()
+    }
+    Timer {
+        interval: island.update && ["downloading", "installing", "restarting"].indexOf(island.update.state) >= 0 ? 2000 : 15000
+        repeat: true
+        running: screenManager.isScreenOn
+        triggeredOnStart: true
+        onTriggered: {
+            island.now = Date.now();
+            var x = new XMLHttpRequest();
+            x.onreadystatechange = function() {
+                if (x.readyState !== XMLHttpRequest.DONE)
+                    return;
+                try {
+                    var v = JSON.parse(x.responseText);
+                    if (!island.update || v.state !== island.update.state || v.at !== island.update.at)
+                        island.update = v;
+                } catch (e) {}
+            };
+            x.open("GET", "file:///run/open-cgs2/update.json");
+            x.send();
+        }
+    }
+
+    // The pill.
+    readonly property size compactSize: Qt.size(kind === "update" ? 260 : kind === "alarm" ? 210 : kind === "co2" ? 220 : 200, 50)
+    readonly property size expandedSize: Qt.size(580, kind === "music" ? 160 : 124)
+    readonly property size size: !shown ? Qt.size(60, 18) : expanded ? expandedSize : compactSize
+
+    // A ring that leaves the pill when it grows.
+    Rectangle {
+        id: ring
+        anchors.centerIn: pill
+        width: pill.width
+        height: pill.height
+        radius: pill.radius
+        color: "transparent"
+        border.width: 3
+        border.color: island.accent
+        opacity: 0
+        SequentialAnimation {
+            id: glow
+            PauseAnimation { duration: 120 }
+            ParallelAnimation {
+                NumberAnimation { target: ring; property: "opacity"; from: 0.7; to: 0; duration: 900; easing.type: Easing.OutCubic }
+                NumberAnimation { target: ring; property: "scale"; from: 1; to: 1.12; duration: 900; easing.type: Easing.OutCubic }
+            }
+        }
+    }
+
+    Rectangle {
+        id: pill
+        x: (island.width - width) / 2
+        y: 12
+        width: island.size.width
+        height: island.size.height
+        radius: Math.min(height / 2, 44)
+        color: "#000000"
+        border.width: 1
+        border.color: "#26ffffff"
+        opacity: island.shown ? 1 : 0
+        visible: opacity > 0
+        Behavior on width { SpringAnimation { spring: 3.2; damping: 0.26; epsilon: 0.4 } }
+        Behavior on height { SpringAnimation { spring: 3.2; damping: 0.3; epsilon: 0.4 } }
+        Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+
+        MouseArea {
+            anchors.fill: parent
+            anchors.margins: -10
+            onClicked: {
+                if (island.kind === "update" && ["done", "failed"].indexOf(island.update.state) >= 0 && island.expanded) {
+                    seen.updateAt = island.update.at;
+                    return;
+                }
+                island.expanded = !island.expanded;
+                collapse.interval = 6000;
+                if (island.expanded)
+                    collapse.restart();
+            }
+        }
+
+        // Each kind's compact and expanded faces, faded and scaled in and out.
+        Item {
+            anchors.fill: parent
+            clip: true
+
+            // Music.
+            Face {
+                active: island.kind === "music" && !island.expanded
+                Cover {
+                    x: 9
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 32
+                    radius: 16
+                    spin: spotify.playing && island.shown
+                    source: spotify.track ? spotify.track.cover : ""
+                }
+                Equalizer {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 18
+                    anchors.verticalCenter: parent.verticalCenter
+                    playing: spotify.playing && island.shown
+                }
+            }
+            Face {
+                active: island.kind === "music" && island.expanded
+                Cover {
+                    x: 20
+                    y: 20
+                    size: 120
+                    radius: 22
+                    source: spotify.track ? spotify.track.cover : ""
+                }
+                Column {
+                    x: 160
+                    y: 24
+                    width: 330
+                    spacing: 4
+                    QText {
+                        width: parent.width
+                        font.pixelSize: 28
+                        font.weight: Font.Medium
+                        elide: Text.ElideRight
+                        text: spotify.track ? spotify.track.title : ""
+                    }
+                    QText {
+                        width: parent.width
+                        font.pixelSize: 22
+                        opacity: 0.6
+                        elide: Text.ElideRight
+                        text: spotify.track ? spotify.track.artist : ""
+                    }
+                }
+                Equalizer {
+                    x: 510
+                    y: 30
+                    playing: spotify.playing && island.shown
+                }
+                // Progress, from the island's own clock.
+                Item {
+                    x: 160
+                    y: 104
+                    width: 390
+                    height: 30
+                    readonly property real fraction: spotify.track && spotify.track.duration > 0 ? (island.now, spotify.positionNow() / spotify.track.duration) : 0
+                    Rectangle {
+                        width: parent.width
+                        height: 6
+                        radius: 3
+                        color: "#ffffff"
+                        opacity: 0.2
+                    }
+                    Rectangle {
+                        width: parent.width * parent.fraction
+                        height: 6
+                        radius: 3
+                        color: "#1ed760"
+                        Behavior on width { NumberAnimation { duration: 1000 } }
+                    }
+                    QText {
+                        y: 12
+                        font.pixelSize: 18
+                        opacity: 0.5
+                        text: spotify.track ? island.clock((island.now, spotify.positionNow())) : ""
+                    }
+                    QText {
+                        anchors.right: parent.right
+                        y: 12
+                        font.pixelSize: 18
+                        opacity: 0.5
+                        text: spotify.track ? island.clock(spotify.track.duration) : ""
+                    }
+                }
+            }
+
+            // Update.
+            Face {
+                active: island.kind === "update" && !island.expanded
+                Badge {
+                    x: 11
+                    anchors.verticalCenter: parent.verticalCenter
+                    phase: island.update ? island.update.state : ""
+                    accent: island.accent
+                }
+                QText {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 22
+                    anchors.verticalCenter: parent.verticalCenter
+                    font.pixelSize: 22
+                    font.weight: Font.Medium
+                    color: island.accent
+                    text: !island.update ? "" : island.update.state === "done" ? "Updated" : island.update.state === "failed" ? "Update failed" : "Updating"
+                }
+            }
+            Face {
+                active: island.kind === "update" && island.expanded
+                Badge {
+                    x: 26
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 64
+                    phase: island.update ? island.update.state : ""
+                    accent: island.accent
+                }
+                Column {
+                    x: 112
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 440
+                    spacing: 4
+                    QText {
+                        font.pixelSize: 28
+                        font.weight: Font.Medium
+                        text: !island.update ? "" : {
+                            "downloading": "Downloading the update",
+                            "installing": "Installing the update",
+                            "restarting": "Restarting",
+                            "done": "Up to date",
+                            "failed": "The update did not work"
+                        }[island.update.state] || ""
+                    }
+                    QText {
+                        width: parent.width
+                        font.pixelSize: 20
+                        opacity: 0.6
+                        elide: Text.ElideMiddle
+                        text: !island.update ? "" : island.update.state === "failed" ? "Still on " + island.update.from : island.update.version
+                    }
+                }
+            }
+
+            // A snoozed alarm.
+            Face {
+                active: island.kind === "alarm" && !island.expanded
+                Image {
+                    x: 18
+                    anchors.verticalCenter: parent.verticalCenter
+                    source: "../modules/alarm/icon_alarm_small.png"
+                }
+                QText {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 22
+                    anchors.verticalCenter: parent.verticalCenter
+                    font.pixelSize: 24
+                    font.weight: Font.Medium
+                    color: island.accent
+                    text: island.snoozed ? island.clock(island.snoozed.at - island.now) : ""
+                }
+            }
+            Face {
+                active: island.kind === "alarm" && island.expanded
+                Column {
+                    x: 30
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 4
+                    QText {
+                        font.pixelSize: 28
+                        font.weight: Font.Medium
+                        text: "Alarm snoozed"
+                    }
+                    QText {
+                        font.pixelSize: 20
+                        opacity: 0.6
+                        text: island.snoozed ? "Rings again at " + island.hhmm(island.snoozed.at) : ""
+                    }
+                }
+                QText {
+                    anchors.right: stop.left
+                    anchors.rightMargin: 24
+                    anchors.verticalCenter: parent.verticalCenter
+                    font.pixelSize: 40
+                    font.weight: Font.Light
+                    color: island.accent
+                    text: island.snoozed ? island.clock(island.snoozed.at - island.now) : ""
+                }
+                Rectangle {
+                    id: stop
+                    anchors.right: parent.right
+                    anchors.rightMargin: 22
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 110
+                    height: 60
+                    radius: 30
+                    color: "#3a3a3c"
+                    scale: stopTap.pressed ? 0.92 : 1
+                    Behavior on scale { NumberAnimation { duration: 120 } }
+                    QText {
+                        anchors.centerIn: parent
+                        font.pixelSize: 22
+                        text: "Stop"
+                    }
+                    MouseArea {
+                        id: stopTap
+                        anchors.fill: parent
+                        anchors.margins: -8
+                        onClicked: if (island.snoozed) alarmManager.skipDelayedAlarm(island.snoozed.alarmId)
+                    }
+                }
+            }
+
+            // CO2 past the limit.
+            Face {
+                active: island.kind === "co2" && !island.expanded
+                Pulse {
+                    x: 20
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: island.accent
+                    live: island.shown
+                }
+                QText {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 22
+                    anchors.verticalCenter: parent.verticalCenter
+                    font.pixelSize: 22
+                    font.weight: Font.Medium
+                    color: island.accent
+                    text: "CO2 " + Math.round(island.co2)
+                }
+            }
+            Face {
+                active: island.kind === "co2" && island.expanded
+                Pulse {
+                    x: 34
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: island.accent
+                    size: 22
+                    live: island.shown
+                }
+                Column {
+                    x: 80
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 4
+                    QText {
+                        font.pixelSize: 28
+                        font.weight: Font.Medium
+                        text: "Open a window"
+                    }
+                    QText {
+                        font.pixelSize: 20
+                        opacity: 0.6
+                        text: "CO2 is " + Math.round(island.co2) + " ppm, above " + island.co2Limit
+                    }
+                }
+            }
+        }
+    }
+}

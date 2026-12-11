@@ -2,127 +2,31 @@ import QtQuick 2.14
 import QtGraphicalEffects 1.12
 import Qing.Controls 1.0
 
-// What Spotify plays: the cover, the track and its progress, with previous, play/pause and next
-// (those three need Premium). /userdata/open-cgs2/spotify.json holds {"client_id",
-// "client_secret", "refresh_token"}, written by scripts/spotify-auth.py. Asks every 4 s; between
-// answers the progress runs on by itself, and a new track slides in.
+// What Spotify plays (Spotify.qml asks): the cover, the track and its progress, which a tap or a
+// drag moves, with previous, play/pause and next (those need Premium). Between answers the progress
+// runs on by itself, and a new track slides in.
 Item {
     id: page
     implicitWidth: 720
     implicitHeight: 720
 
-    property var config: null
-    property string accessToken: ""
-    property double tokenUntil: 0
-    // {title, artist, album, cover, duration, progress, playing} or null when nothing plays.
-    property var track: null
-    property string trackId: ""
-    property string notice: ""
+    readonly property var track: spotify.track
+    readonly property var config: spotify.config
     property real position: 0
+    // Where a drag on the progress bar is, or -1.
+    property real dragTo: -1
 
     function restore() {}
 
-    // The smallest cover still as large as the 300 px it is shown at, from Spotify's Fastly
-    // CDN: i.scdn.co (Akamai), the address the API gives, does not answer from some networks.
-    function coverUrl(images) {
-        if (!images || !images.length)
-            return "";
-        var best = images[0];
-        images.forEach(function(i) {
-            if (i.width >= 300 && i.width < best.width)
-                best = i;
-        });
-        return best.url.replace("https://i.scdn.co/image/", "https://image-cdn-fa.spotifycdn.com/image/");
-    }
-
-    function request(method, url, body, done) {
-        var x = new XMLHttpRequest();
-        x.onreadystatechange = function() {
-            if (x.readyState !== XMLHttpRequest.DONE)
-                return;
-            var v = null;
-            try {
-                v = x.responseText ? JSON.parse(x.responseText) : null;
-            } catch (e) {}
-            if (done)
-                done(x.status, v);
-        };
-        x.open(method, url);
-        return x;
-    }
-
-    function withToken(then) {
-        if (!config)
-            return;
-        if (accessToken && Date.now() < tokenUntil)
-            return then();
-        var x = request("POST", "https://accounts.spotify.com/api/token", null, function(status, v) {
-            if (status === 200 && v && v.access_token) {
-                accessToken = v.access_token;
-                tokenUntil = Date.now() + (v.expires_in - 60) * 1000;
-                notice = "";
-                then();
-            } else {
-                notice = "Spotify did not take the saved login";
-            }
-        });
-        x.setRequestHeader("Authorization", "Basic " + Qt.btoa(config.client_id + ":" + config.client_secret));
-        x.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
-        x.send("grant_type=refresh_token&refresh_token=" + encodeURIComponent(config.refresh_token));
-    }
-
-    function poll() {
-        withToken(function() {
-            var x = request("GET", "https://api.spotify.com/v1/me/player/currently-playing?additional_types=episode", null, function(status, v) {
-                if (status === 401) {
-                    accessToken = "";
-                    return;
-                }
-                if (status === 204 || !v || !v.item) {
-                    track = null;
-                    return;
-                }
-                var it = v.item, images = it.album ? it.album.images : (it.images || []);
-                var t = { title: it.name, artist: it.artists ? it.artists.map(function(a) { return a.name; }).join(", ") : (it.show ? it.show.name : ""),
-                          album: it.album ? it.album.name : "", cover: coverUrl(images),
-                          duration: it.duration_ms, progress: v.progress_ms, playing: v.is_playing };
-                if (it.id !== trackId) {
-                    trackId = it.id;
-                    swap.restart();
-                }
-                track = t;
-                run(t);
-            });
-            x.setRequestHeader("Authorization", "Bearer " + accessToken);
-            x.send();
-        });
-    }
-
-    // The progress bar runs from the last answer to the end of the track while playing.
-    function run(t) {
+    // The progress bar runs from where the track is to its end while playing and on the screen.
+    function run() {
         ticker.stop();
-        position = t.progress;
-        if (visible && t.playing && t.duration > t.progress) {
-            ticker.from = t.progress;
-            ticker.to = t.duration;
-            ticker.duration = t.duration - t.progress;
+        position = spotify.positionNow();
+        if (visible && track && track.playing && track.duration > position) {
+            ticker.from = position;
+            ticker.to = track.duration;
+            ticker.duration = track.duration - position;
             ticker.start();
-        }
-    }
-
-    function control(method, what) {
-        withToken(function() {
-            var x = request(method, "https://api.spotify.com/v1/me/player/" + what, null, function(status) {
-                notice = status === 403 ? "Controls need Spotify Premium" : "";
-                later.restart();
-            });
-            x.setRequestHeader("Authorization", "Bearer " + accessToken);
-            x.send();
-        });
-        if (what === "pause" || what === "play") {
-            var t = Object.assign({}, track, { playing: what === "play", progress: position });
-            track = t;
-            run(t);
         }
     }
 
@@ -136,21 +40,21 @@ Item {
         target: page
         property: "position"
     }
-    Timer {
-        id: later
-        interval: 500
-        onTriggered: page.poll()
+    onTrackChanged: run()
+    Connections {
+        target: spotify
+        function onTrackIdChanged() { swap.restart(); }
     }
-    // Off the screen nothing asks and the progress stands still (it would redraw the window 60
-    // times a second from behind another page); the page asks again as it slides in.
-    onVisibleChanged: if (!visible) ticker.stop()
-    Timer {
-        interval: 4000
-        running: page.config !== null && page.visible
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: page.poll()
+    // Off the screen the progress stands still (it would redraw the window 60 times a second from
+    // behind another page); Spotify is asked more often while the page shows.
+    onVisibleChanged: {
+        spotify.pageVisible = visible;
+        if (visible)
+            run();
+        else
+            ticker.stop();
     }
+    Component.onCompleted: spotify.pageVisible = visible
 
     SequentialAnimation {
         id: swap
@@ -179,7 +83,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             font.pixelSize: 24
             opacity: 0.5
-            text: page.config ? page.notice : "Run scripts/spotify-auth.py on your computer"
+            text: page.config ? spotify.notice : "Run scripts/spotify-auth.py on your computer"
         }
     }
 
@@ -255,30 +159,47 @@ Item {
             }
         }
 
-        // Progress.
+        // Progress: a tap or a drag along it seeks.
         Item {
+            id: progress
             x: 30
             y: 440
             width: 660
             height: 60
+            readonly property real shown: page.dragTo >= 0 ? page.dragTo : page.position
+            readonly property real fraction: page.track && page.track.duration > 0 ? Math.min(1, shown / page.track.duration) : 0
             Rectangle {
                 width: parent.width
-                height: 8
-                radius: 4
+                height: seekArea.pressed ? 12 : 8
+                y: seekArea.pressed ? -2 : 0
+                radius: height / 2
                 color: "#ffffff"
                 opacity: 0.15
+                Behavior on height { NumberAnimation { duration: 120 } }
             }
             Rectangle {
-                width: page.track && page.track.duration > 0 ? parent.width * Math.min(1, page.position / page.track.duration) : 0
-                height: 8
-                radius: 4
+                width: parent.width * progress.fraction
+                height: seekArea.pressed ? 12 : 8
+                y: seekArea.pressed ? -2 : 0
+                radius: height / 2
                 color: "#1ed760"
+                Behavior on height { NumberAnimation { duration: 120 } }
+            }
+            Rectangle {
+                x: parent.width * progress.fraction - width / 2
+                y: 4 - height / 2
+                width: 24
+                height: 24
+                radius: 12
+                color: "#ffffff"
+                scale: seekArea.pressed ? 1 : 0
+                Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack } }
             }
             QText {
                 y: 20
                 font.pixelSize: 22
                 opacity: 0.5
-                text: page.clock(page.position)
+                text: page.clock(progress.shown)
             }
             QText {
                 anchors.right: parent.right
@@ -286,6 +207,22 @@ Item {
                 font.pixelSize: 22
                 opacity: 0.5
                 text: page.track ? page.clock(page.track.duration) : ""
+            }
+            MouseArea {
+                id: seekArea
+                anchors.fill: parent
+                anchors.topMargin: -30
+                preventStealing: true
+                function at(mx) { return page.track ? Math.max(0, Math.min(1, mx / width)) * page.track.duration : 0; }
+                onPressed: page.dragTo = at(mouse.x)
+                onPositionChanged: page.dragTo = at(mouse.x)
+                onReleased: {
+                    var to = page.dragTo;
+                    page.dragTo = -1;
+                    if (to >= 0)
+                        spotify.seek(to);
+                }
+                onCanceled: page.dragTo = -1
             }
         }
     }
@@ -353,27 +290,22 @@ Item {
                     anchors.fill: parent
                     onClicked: {
                         if (modelData === "toggle")
-                            page.control("PUT", page.track.playing ? "pause" : "play");
+                            spotify.control("PUT", page.track.playing ? "pause" : "play");
                         else
-                            page.control("POST", modelData);
+                            spotify.control("POST", modelData);
                     }
                 }
             }
         }
     }
 
-    Component.onCompleted: {
-        var x = new XMLHttpRequest();
-        x.onreadystatechange = function() {
-            if (x.readyState !== XMLHttpRequest.DONE)
-                return;
-            try {
-                var v = JSON.parse(x.responseText);
-                if (v.client_id && v.client_secret && v.refresh_token)
-                    config = v;
-            } catch (e) {}
-        };
-        x.open("GET", "file:///userdata/open-cgs2/spotify.json");
-        x.send();
+    // Why the last tap did nothing, if Spotify said.
+    QText {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 680
+        font.pixelSize: 22
+        color: "#ffc22d"
+        visible: page.track !== null && spotify.notice !== ""
+        text: spotify.notice
     }
 }

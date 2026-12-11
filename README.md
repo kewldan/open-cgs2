@@ -45,6 +45,10 @@ Its files are Qingping's, so they are not in this repository: `scripts/bundle.sh
 `../stock/QingSnow2App` (or `STOCK_APP`) with `stockui`, which also leaves out the translations and
 the language setting. A device that updates itself runs `stockui` on its own copy of the app.
 
+An island at the top of the main pages shows what is going on: an update, a snoozed alarm, what
+Spotify plays, CO2 past 1000 ppm. It grows into a card for a few seconds when something new
+happens and on a tap.
+
 The summary page leads: the clock, the weather and CO2, temperature and humidity. The weather is
 Saint Petersburg's unless `/userdata/open-cgs2/location.json` says otherwise
 (`{"city": "…", "latitude": …, "longitude": …}`), merged from four Open-Meteo models (ECMWF, ICON,

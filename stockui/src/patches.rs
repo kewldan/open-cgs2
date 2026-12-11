@@ -311,4 +311,46 @@ pub const PATCHES: &[(&str, &str, &str)] = &[
 "#,
         r#""#,
     ),
+    // The island (ui/stock/OpenCgs2/Island.qml) shows on the main pages only: the window's two
+    // stacks and the main page's own tell it how deep they are, and the page dots, which sit where
+    // it does, make way for it.
+    (
+        "main.qml",
+        r#"    QStackView {
+        id: stackView1
+"#,
+        r#"    Binding {
+        target: island
+        property: "windowDepth"
+        value: stackView1.depth * stackView2.depth
+    }
+    QStackView {
+        id: stackView1
+"#,
+    ),
+    (
+        "Main/MainPage.qml",
+        r#"    QStackView {
+        id: stackView
+"#,
+        r#"    Binding {
+        target: island
+        property: "mainDepth"
+        value: stackView.depth
+    }
+    QStackView {
+        id: stackView
+"#,
+    ),
+    (
+        "Main/MainPage.qml",
+        r#"                anchors.topMargin: 30
+                anchors.horizontalCenter: parent.horizontalCenter
+"#,
+        r#"                anchors.topMargin: 30
+                anchors.horizontalCenter: parent.horizontalCenter
+                opacity: island.shown ? 0 : 1
+                Behavior on opacity { NumberAnimation { duration: 200 } }
+"#,
+    ),
 ];

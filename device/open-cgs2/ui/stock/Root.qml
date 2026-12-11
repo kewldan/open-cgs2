@@ -27,8 +27,15 @@ StockMain {
     property QtObject buttonManager: stubs.buttonManager
     property QtObject qmlUtils: stubs.qmlUtils
     property ListModel hourlyModel: airdataController.hourlyModel
-    // Prices for our Crypto and Rates pages, added to the stock pages by extract-stock-ui.py.
+    // Prices for our Crypto and Rates pages, added to the stock pages by stockui.
     property Market market: Market {}
+    // What Spotify plays, for its page and the island.
+    property Spotify spotify: Spotify {}
+    // The island at the top of the main pages; the stock stacks tell it their depth (stockui).
+    property Island island: Island {
+        parent: root.overlay
+        z: 950
+    }
 
     Ventilation {
         sensor: root.airdataController.airCO2
