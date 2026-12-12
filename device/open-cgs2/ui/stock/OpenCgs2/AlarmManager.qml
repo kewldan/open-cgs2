@@ -96,7 +96,7 @@ Item {
         save();
     }
 
-    // Changes from the phone's page (panel/src/web.rs), which has checked them: a list of commands
+    // Changes from the phone's page (panel/src/web_alarms.rs), which has checked them: a list of commands
     // numbered `n`, each carried out once and answered with its number and the alarms after it.
     function runCommands(list) {
         var news = list.filter(function(c) { return c.n > lastCommand; });

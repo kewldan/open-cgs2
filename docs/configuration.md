@@ -65,3 +65,21 @@ Settings → Phone shows a QR code. It opens the alarms' page, which the device 
 whoever has the link can change the alarms. Delete the file and restart the device for a new one. The
 page is plain HTTP, so do not forward its port to the internet. It moves with the device's address:
 reserve one in the router to keep a bookmark working.
+
+### From anywhere
+
+With a server of your own the same page works outside the home network: `relay` runs there behind a
+reverse proxy that does the TLS, the device keeps a connection out to it, and no port opens at home.
+The relay stores nothing and passes on only requests with the QR code's key, which the device checks
+again. Build it with
+`cargo build --release --target x86_64-unknown-linux-musl -p relay`, put the binary next to
+`relay/Dockerfile` and `relay/compose.yaml` (for a Traefik that reads Docker labels) with a `.env`
+of `RELAY_HOST` and a random `RELAY_TOKEN` of 32 characters or more, and run `docker compose up -d
+--build`. Then give the device `/userdata/open-cgs2/relay.json` (mode 600), which it picks up
+without a restart:
+
+```json
+{"url": "https://example.com/cgs2/", "token": "RELAY_TOKEN"}
+```
+
+Settings → Phone then shows the relay's QR code; a tap on it switches to the home network's.

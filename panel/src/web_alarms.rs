@@ -1,6 +1,6 @@
 //! The alarms on a phone: a web page on the device's own address, port 80. The screen shows its
 //! link as a QR code (Settings → Phone, from /run/open-cgs2/web.json: `{"url", "qr": ["0110…",
-//! …]}`). The link ends in a key, made once and kept in /userdata/open-cgs2/web-key; without it
+//! …], "away": {"url", "qr"} or null}`, `away` through the relay of relay.rs). The link ends in a key, made once and kept in /userdata/open-cgs2/web-key; without it
 //! the API answers 401.
 //!
 //! `GET /api/alarms` gives `{"alarms", "ringtones"}`; `POST /api/alarms` takes `{"op": "save",
@@ -8,15 +8,16 @@
 //! new list. The screen owns the alarms (AlarmManager.qml): a change goes to it as a one-command
 //! list in /run/open-cgs2/alarm-cmd, and it answers in /run/open-cgs2/alarm-ack with the
 //! command's number and its alarms.
-use crate::log;
+use crate::{log, relay};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
-use std::net::{IpAddr, TcpListener, TcpStream, UdpSocket};
+use std::net::{IpAddr, TcpListener, UdpSocket};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use web::{error, same, Answer, Request};
 
 const PORT: u16 = 80;
 const KEY: &str = "/userdata/open-cgs2/web-key";
@@ -26,68 +27,10 @@ const ACK: &str = "/run/open-cgs2/alarm-ack";
 const ALARMS: &str = "/userdata/open-cgs2/alarms.json";
 /// The firmware's ringtones, or the one out of the stock app, as RingtoneManager.qml looks.
 const RINGTONES: [&str; 2] = ["/qingping/data/resources/ringtones.json", "/opt/open-cgs2/ui/stock/ringtones/ringtones.json"];
-const PAGE: &str = include_str!("web.html");
-const MAX_HEAD: usize = 8 * 1024;
-const MAX_BODY: usize = 4 * 1024;
+pub const MAX_BODY: usize = 4 * 1024;
 const MAX_CLIENTS: usize = 8;
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 /// The screen looks for a command every second.
 const ACK_TIMEOUT: Duration = Duration::from_secs(6);
-
-struct Request {
-    method: String,
-    path: String,
-    key: String,
-    body: Vec<u8>,
-}
-
-/// One HTTP/1.1 request; None when it is malformed, too large or too slow.
-fn read_request(s: &mut impl Read, deadline: Instant) -> Option<Request> {
-    let mut buf = Vec::new();
-    let mut chunk = [0u8; 1024];
-    let mut more = |buf: &mut Vec<u8>| -> Option<()> {
-        if Instant::now() >= deadline {
-            return None;
-        }
-        match s.read(&mut chunk) {
-            Ok(n) if n > 0 => buf.extend_from_slice(&chunk[..n]),
-            _ => return None,
-        }
-        Some(())
-    };
-    let end = loop {
-        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-            break i;
-        }
-        if buf.len() > MAX_HEAD {
-            return None;
-        }
-        more(&mut buf)?;
-    };
-    let head = std::str::from_utf8(&buf[..end]).ok()?;
-    let mut lines = head.split("\r\n");
-    let mut first = lines.next()?.split(' ');
-    let (method, path) = (first.next()?.to_string(), first.next()?.split('?').next()?.to_string());
-    let (mut key, mut length) = (String::new(), 0usize);
-    for (name, value) in lines.filter_map(|l| l.split_once(':')) {
-        if name.eq_ignore_ascii_case("authorization") {
-            key = value.trim().strip_prefix("Bearer ").unwrap_or("").to_string();
-        } else if name.eq_ignore_ascii_case("content-length") {
-            length = value.trim().parse().ok().filter(|n| *n <= MAX_BODY)?;
-        }
-    }
-    let mut body = buf.split_off(end + 4);
-    while body.len() < length {
-        more(&mut body)?;
-    }
-    body.truncate(length);
-    Some(Request { method, path, key, body })
-}
-
-/// The same time for any wrong key of the right length.
-fn same(a: &str, b: &str) -> bool {
-    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |d, (x, y)| d | (x ^ y)) == 0
-}
 
 /// A command from the phone as the screen gets it, or None when anything in it is out of range.
 fn command(v: &Value, ringtones: &Value) -> Option<Value> {
@@ -174,45 +117,29 @@ fn apply(mut cmd: Value) -> Option<Value> {
     answer
 }
 
-fn answer(r: &Request, key: &str) -> (&'static str, &'static str, String) {
-    const JSON: &str = "application/json";
-    let error = |status, text: &str| (status, JSON, json!({"error": text}).to_string());
+/// What a request gets, whether from this network or through the relay.
+pub fn answer(r: &Request, key: &str) -> Answer {
     match (r.method.as_str(), r.path.as_str()) {
-        ("GET", "/") => return ("200 OK", "text/html; charset=utf-8", PAGE.into()),
+        ("GET", "/") => return (200, web::HTML, web::PAGE.into()),
         (_, "/api/alarms") => {}
-        _ => return error("404 Not Found", "not found"),
+        _ => return error(404, "not found"),
     }
     if !same(&r.key, key) {
-        return error("401 Unauthorized", "key");
+        return error(401, "key");
     }
     let tones = ringtones();
     let list = match r.method.as_str() {
         "GET" => alarms(),
         "POST" => match serde_json::from_slice(&r.body).ok().and_then(|v| command(&v, &tones)) {
             Some(c) => apply(c),
-            None => return error("400 Bad Request", "bad command"),
+            None => return error(400, "bad command"),
         },
-        _ => return error("405 Method Not Allowed", "method"),
+        _ => return error(405, "method"),
     };
     match list {
-        Some(l) => ("200 OK", JSON, json!({"alarms": l, "ringtones": tones}).to_string()),
-        None => error("503 Service Unavailable", "screen"),
+        Some(l) => (200, web::JSON, json!({"alarms": l, "ringtones": tones}).to_string()),
+        None => error(503, "screen"),
     }
-}
-
-fn serve(mut s: TcpStream, key: &str) {
-    let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
-    let _ = s.set_write_timeout(Some(REQUEST_TIMEOUT));
-    let Some(r) = read_request(&mut s, Instant::now() + REQUEST_TIMEOUT) else { return };
-    let (status, kind, body) = answer(&r, key);
-    let head = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\
-         Referrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n\
-         Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'\r\n\
-         Connection: close\r\n\r\n",
-        body.len()
-    );
-    let _ = s.write_all(head.as_bytes()).and_then(|_| s.write_all(body.as_bytes()));
 }
 
 fn load_key() -> std::io::Result<String> {
@@ -243,17 +170,17 @@ fn qr(url: &str) -> Vec<String> {
     dark.chunks(code.width()).map(|r| r.iter().map(|d| if *d { '1' } else { '0' }).collect()).collect()
 }
 
-/// Keeps web.json on the device's current address.
+/// Keeps web.json on the device's current address and relay.
 fn announce(key: &str) {
     let mut shown = None;
     loop {
-        let ip = address();
-        if shown != Some(ip) {
-            let v = ip.map_or(json!({"url": "", "qr": []}), |ip| {
-                json!({"url": format!("http://{ip}/"), "qr": qr(&format!("http://{ip}/#{key}"))})
-            });
+        let now = (address(), relay::Relay::load().map(|r| r.url));
+        if shown.as_ref() != Some(&now) {
+            let link = |url: String| json!({"qr": qr(&format!("{url}#{key}")), "url": url});
+            let mut v = now.0.map_or(json!({"url": "", "qr": []}), |ip| link(format!("http://{ip}/")));
+            v["away"] = now.1.clone().map_or(Value::Null, link);
             match replace(INFO, &v.to_string()) {
-                Ok(()) => shown = Some(ip),
+                Ok(()) => shown = Some(now),
                 Err(e) => log(format!("{INFO}: {e}")),
             }
         }
@@ -267,6 +194,7 @@ pub fn run() {
         Ok(k) => k.into(),
         Err(e) => return log(format!("web: {KEY}: {e}")),
     };
+    relay::run(key.clone());
     let k = key.clone();
     thread::spawn(move || {
         let listener = loop {
@@ -289,7 +217,7 @@ pub fn run() {
             CLIENTS.fetch_add(1, Ordering::Relaxed);
             let key = key.clone();
             thread::spawn(move || {
-                serve(s, &key);
+                web::serve(s, MAX_BODY, |r| answer(r, &key));
                 CLIENTS.fetch_sub(1, Ordering::Relaxed);
             });
         }
@@ -300,27 +228,14 @@ pub fn run() {
 mod tests {
     use super::*;
 
-    fn parse(text: &str) -> Option<Request> {
-        read_request(&mut text.as_bytes(), Instant::now() + Duration::from_secs(1))
-    }
-
-    #[test]
-    fn reads_requests() {
-        let r = parse("POST /api/alarms?x HTTP/1.1\r\nauthorization: Bearer abc\r\nContent-Length: 2\r\n\r\n{}more").unwrap();
-        assert_eq!((r.method.as_str(), r.path.as_str(), r.key.as_str(), r.body.as_slice()), ("POST", "/api/alarms", "abc", &b"{}"[..]));
-        assert!(parse("GET / HTTP/1.1\r\n").is_none());
-        assert!(parse("POST / HTTP/1.1\r\nContent-Length: 99999\r\n\r\n").is_none());
-        assert!(parse(&"x".repeat(MAX_HEAD * 2)).is_none());
-    }
-
     #[test]
     fn asks_for_the_key() {
         let r = |method: &str, path: &str, key: &str| Request { method: method.into(), path: path.into(), key: key.into(), body: b"{}".to_vec() };
-        assert!(answer(&r("GET", "/", ""), "k").0.starts_with("200"));
-        assert!(answer(&r("GET", "/api/alarms", ""), "k").0.starts_with("401"));
-        assert!(answer(&r("POST", "/api/alarms", "x"), "k").0.starts_with("401"));
-        assert!(answer(&r("POST", "/api/alarms", "k"), "k").0.starts_with("400"));
-        assert!(answer(&r("GET", "/etc/passwd", "k"), "k").0.starts_with("404"));
+        assert!(answer(&r("GET", "/", ""), "k").0 == 200);
+        assert!(answer(&r("GET", "/api/alarms", ""), "k").0 == 401);
+        assert!(answer(&r("POST", "/api/alarms", "x"), "k").0 == 401);
+        assert!(answer(&r("POST", "/api/alarms", "k"), "k").0 == 400);
+        assert!(answer(&r("GET", "/etc/passwd", "k"), "k").0 == 404);
     }
 
     #[test]

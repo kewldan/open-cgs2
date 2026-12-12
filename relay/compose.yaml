@@ -1,0 +1,32 @@
+# The relay behind a Traefik that reads Docker labels. Beside this file: Dockerfile, the `relay`
+# binary and .env (mode 600) with RELAY_TOKEN, RELAY_HOST, and where they differ RELAY_PATH,
+# RELAY_NETWORK and RELAY_RESOLVER.
+services:
+  relay:
+    build: .
+    image: open-cgs2-relay
+    container_name: cgs2-relay
+    restart: unless-stopped
+    environment:
+      RELAY_TOKEN: ${RELAY_TOKEN:?}
+    networks: [proxy]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    pids_limit: 100
+    logging:
+      options: { max-size: 1m, max-file: "2" }
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ${RELAY_NETWORK:-virtual-hosts}
+      traefik.http.routers.cgs2-relay.rule: Host(`${RELAY_HOST:?}`) && PathPrefix(`${RELAY_PATH:-/cgs2}/`)
+      traefik.http.routers.cgs2-relay.entrypoints: websecure
+      traefik.http.routers.cgs2-relay.tls.certresolver: ${RELAY_RESOLVER:-myresolver}
+      traefik.http.routers.cgs2-relay.middlewares: cgs2-relay-strip
+      traefik.http.middlewares.cgs2-relay-strip.stripprefix.prefixes: ${RELAY_PATH:-/cgs2}
+      traefik.http.services.cgs2-relay.loadbalancer.server.port: "8080"
+networks:
+  proxy:
+    external: true
+    name: ${RELAY_NETWORK:-virtual-hosts}

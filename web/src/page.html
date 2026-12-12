@@ -80,12 +80,14 @@ const T = ru ? {
   remove: "Удалить", save: "Сохранить", fresh: "Новый будильник", edit: "Будильник", none: "Будильников пока нет",
   once: "Один раз", daily: "Каждый день", weekdays: "По будням", weekends: "По выходным", loading: "Загрузка…", sure: "Удалить будильник?",
   key: "Отсканируйте QR-код на экране устройства: Settings → Phone", net: "Нет связи с устройством. Телефон должен быть в той же сети Wi-Fi.",
+  offline: "Устройство не в сети. Проверьте питание и Wi-Fi.", server: "Нет связи с сервером. Проверьте интернет.",
   screen: "Экран устройства не ответил. Попробуйте ещё раз.", on: "Включён", days: ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
 } : {
   alarms: "Alarms", add: "Add", cancel: "Cancel", repeat: "Repeat", snooze: "Allow snooze", ringtone: "Ringtone",
   remove: "Delete", save: "Save", fresh: "New alarm", edit: "Alarm", none: "No alarms yet",
   once: "Once", daily: "Every day", weekdays: "Weekdays", weekends: "Weekends", loading: "Loading…", sure: "Delete this alarm?",
   key: "Scan the QR code on the device: Settings → Phone", net: "Cannot reach the device. The phone must be on the same Wi-Fi.",
+  offline: "The device is offline. Check its power and Wi-Fi.", server: "Cannot reach the server. Check the connection.",
   screen: "The device's screen did not answer. Try again.", on: "On", days: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 };
 const $ = id => document.getElementById(id);
@@ -99,7 +101,9 @@ T.days.forEach((name, i) => {
 
 // The key stays in the address, so that a page put on the home screen keeps it.
 let key = location.hash.slice(1);
-try { if (key) localStorage.setItem("key", key); else key = localStorage.getItem("key") || ""; } catch (e) {}
+// Not on a relay's address, which other pages may share.
+const away = location.protocol === "https:";
+if (!away) try { if (key) localStorage.setItem("key", key); else key = localStorage.getItem("key") || ""; } catch (e) {}
 
 let alarms = [], ringtones = [], editing = 0, busy = false;
 const pad = n => String(n).padStart(2, "0");
@@ -131,19 +135,19 @@ function render() {
 async function call(command) {
   let r;
   try {
-    r = await fetch("/api/alarms", {
+    r = await fetch("api/alarms", {
       method: command ? "POST" : "GET", headers: { Authorization: "Bearer " + key },
-      body: command ? JSON.stringify(command) : undefined, signal: AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined
+      body: command ? JSON.stringify(command) : undefined, signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined
     });
-  } catch (e) { throw new Error(T.net); }
-  if (!r.ok) throw new Error(r.status === 401 ? T.key : T.screen);
+  } catch (e) { throw new Error(away ? T.server : T.net); }
+  if (!r.ok) throw new Error(r.status === 401 ? T.key : r.status === 504 ? T.offline : T.screen);
   const v = await r.json();
   alarms = v.alarms; ringtones = v.ringtones;
   $("error").textContent = ""; $("add").disabled = false;
 }
 
 async function send(command) {
-  if (busy) { render(); return false; }
+  if (busy) { if (command) render(); return false; }
   busy = true; $("save").disabled = $("remove").disabled = true;
   let ok = true;
   try { await call(command); } catch (e) {
