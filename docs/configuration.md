@@ -57,3 +57,11 @@ screen's Settings → Screen pages write and `panel` reads again when it changes
 | `idle_charging` | `0` | The same on the charger. |
 
 The screen also goes off at midnight and comes back at 8 am.
+
+## Alarms from a phone
+
+Settings → Phone shows a QR code. It opens the alarms' page, which the device serves itself on port
+80, for a phone on the same network. The link carries a key, kept in `/userdata/open-cgs2/web-key`:
+whoever has the link can change the alarms. Delete the file and restart the device for a new one. The
+page is plain HTTP, so do not forward its port to the internet. It moves with the device's address:
+reserve one in the router to keep a bookmark working.

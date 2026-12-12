@@ -54,7 +54,8 @@ Saint Petersburg's unless `/userdata/open-cgs2/location.json` says otherwise
 (`{"city": "…", "latitude": …, "longitude": …}`), merged from four Open-Meteo models (ECMWF, ICON,
 GFS, MET Norway) and wttr.in: the median temperature, the sky most sources agree on, 24 hours and
 7 days ahead, with Open-Meteo's air quality and UV. Alarms ring on the stock alarm pages, swelling
-over 30 s and waking the screen (kept in `/userdata/open-cgs2/alarms.json`); past 1000 ppm of CO2 a
+over 30 s and waking the screen (kept in `/userdata/open-cgs2/alarms.json`), and can be set from a phone on the
+same Wi-Fi: Settings → Phone shows a QR code of their page; past 1000 ppm of CO2 a
 chime and a card ask you to open a window, again every 45 minutes until it drops below 850, and
 never before 8 am.
 

@@ -377,7 +377,8 @@ import "qrc:/OpenCgs2"
 "#,
     ),
     // Settings without the private cloud (a Qingping MQTT server's details, read-only, which
-    // open-cgs2 does not use; Home Assistant's broker is in config.json). Its page is in DROP.
+    // open-cgs2 does not use; Home Assistant's broker is in config.json), whose page is in DROP. In
+    // its place, the QR code of the alarms' page for a phone.
     (
         "Setting/SettingMenu.qml",
         r#"            /* 私有化信息界面 */
@@ -388,7 +389,12 @@ import "qrc:/OpenCgs2"
 //                visible: global.thirdMqttList.length > 0
             }
 "#,
-        "",
+        r#"            SettingItem {
+                icon: "qrc:/setting/icon/phoneapp.png"
+                name: "Phone"
+                onClicked: gotoPage("qrc:/OpenCgs2/Pages/PhonePage.qml")
+            }
+"#,
     ),
     // Settings without the automations (AIRMX and the Mi, Qingping, Haier and JD apps' devices)
     // and the developer options (test sounds, log upload, a factory test mode), which all needed

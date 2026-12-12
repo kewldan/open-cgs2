@@ -17,6 +17,9 @@ Item {
     // Snoozed alarms: {alarmId, at (ms), triggeredTimes, downcount}.
     property var delayedAlarms: []
     property int ringing: 0
+    property bool loaded: false
+    // The last command from a phone carried out.
+    property double lastCommand: 0
 
     signal alarmsStatusChanged(bool triggering)
 
@@ -37,8 +40,12 @@ Item {
         return days.slice().sort().map(function(d) { return names[d]; }).join(", ");
     }
 
-    function save() {
+    function save(done) {
         var x = new XMLHttpRequest();
+        x.onreadystatechange = function() {
+            if (x.readyState === XMLHttpRequest.DONE && done)
+                done();
+        };
         x.open("PUT", file);
         x.send(JSON.stringify(alarms));
     }
@@ -52,6 +59,7 @@ Item {
                 if (Array.isArray(v))
                     alarms = v;
             } catch (e) {}
+            loaded = true;
         };
         x.open("GET", file);
         x.send();
@@ -86,6 +94,47 @@ Item {
     function setAlarmEnable(id, on) {
         alarms = alarms.map(function(a) { return a.alarmId === id ? Object.assign({}, a, { onoff: on }) : a; });
         save();
+    }
+
+    // Changes from the phone's page (panel/src/web.rs), which has checked them: a list of commands
+    // numbered `n`, each carried out once and answered with its number and the alarms after it.
+    function runCommands(list) {
+        var news = list.filter(function(c) { return c.n > lastCommand; });
+        if (news.length === 0)
+            return;
+        news.forEach(function(c) {
+            if (c.op === "save")
+                editAlarm(c.id, c.hour * 10000 + c.minute * 100, c.repeatDays.join(","), c.ringtoneKey || ringtones.defaultRingtoneKey, c.delay);
+            else if (c.op === "enable")
+                setAlarmEnable(c.id, c.on);
+            else if (c.op === "remove")
+                removeAlarm(c.id);
+            lastCommand = c.n;
+        });
+        save(function() {
+            var x = new XMLHttpRequest();
+            x.open("PUT", "file:///run/open-cgs2/alarm-ack");
+            x.send(JSON.stringify({ n: lastCommand, alarms: alarms }));
+        });
+    }
+    Timer {
+        interval: 1000
+        running: manager.loaded
+        repeat: true
+        onTriggered: {
+            var x = new XMLHttpRequest();
+            x.onreadystatechange = function() {
+                if (x.readyState !== XMLHttpRequest.DONE || x.responseText.length < 3)
+                    return;
+                var list = [];
+                try {
+                    list = JSON.parse(x.responseText);
+                } catch (e) {}
+                manager.runCommands(list);
+            };
+            x.open("GET", "file:///run/open-cgs2/alarm-cmd");
+            x.send();
+        }
     }
 
     function wakeScreen() {

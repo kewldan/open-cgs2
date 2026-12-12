@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="CGS2">
+<title>CGS2</title>
+<style>
+:root { color-scheme: dark; --card: #1c1c1e; --raised: #2c2c2e; --dim: #98989f; --green: #30d158; --red: #ff6961; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+body { margin: 0; background: #000; color: #fff; font: 17px/1.35 system-ui, sans-serif; }
+main { max-width: 560px; margin: 0 auto; padding: calc(16px + env(safe-area-inset-top)) 16px calc(32px + env(safe-area-inset-bottom)); }
+header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+h1 { font-size: 32px; margin: 0; }
+h2 { font-size: 20px; margin: 0; }
+button, select, input { font: inherit; color: inherit; }
+button { border: 0; cursor: pointer; background: var(--raised); border-radius: 14px; min-height: 48px; padding: 0 18px; }
+button:disabled { opacity: .4; }
+:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.main { background: var(--green); color: #00240c; font-weight: 600; }
+.danger { color: var(--red); }
+.alarm { display: flex; align-items: center; gap: 12px; background: var(--card); border-radius: 20px; margin-bottom: 12px; padding-right: 18px; }
+.alarm .open { flex: 1; min-width: 0; text-align: left; background: none; border-radius: 20px; padding: 14px 0 14px 18px; }
+.time { display: block; font-size: 46px; line-height: 1.1; font-weight: 300; font-variant-numeric: tabular-nums; }
+.off .open { color: var(--dim); }
+.sub { color: var(--dim); font-size: 15px; }
+.switch { appearance: none; -webkit-appearance: none; flex: none; width: 56px; height: 34px; margin: 0; border-radius: 17px; background: #48484a; position: relative; cursor: pointer; transition: background .2s; }
+.switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 28px; height: 28px; border-radius: 50%; background: #fff; transition: transform .2s; }
+.switch:checked { background: var(--green); }
+.switch:checked::after { transform: translateX(22px); }
+#message { color: var(--dim); text-align: center; padding: 48px 12px; }
+#message:empty { display: none; }
+#error { position: sticky; top: 8px; background: #4a1513; border-radius: 14px; padding: 12px 16px; margin-bottom: 12px; }
+#error:empty, #failed:empty { display: none; }
+dialog { border: 0; padding: 0; color: #fff; background: var(--card); width: 100%; max-width: 560px; margin: auto auto 0; border-radius: 24px 24px 0 0; }
+dialog::backdrop { background: rgba(0, 0, 0, .6); }
+form { padding: 18px 18px calc(18px + env(safe-area-inset-bottom)); display: grid; gap: 18px; }
+input[type=time] { width: 100%; height: 84px; border: 0; border-radius: 16px; background: var(--raised); font-size: 48px; text-align: center; padding: 0 16px; }
+fieldset { border: 0; margin: 0; padding: 0; }
+legend { color: var(--dim); font-size: 15px; padding: 0 0 8px; }
+.days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.days label { position: relative; }
+.days input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.days span { display: grid; place-items: center; height: 46px; border-radius: 12px; background: var(--raised); font-size: 15px; }
+.days input:checked + span { background: var(--green); color: #00240c; font-weight: 600; }
+.days input:focus-visible + span { outline: 2px solid var(--green); outline-offset: 2px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; }
+select { max-width: 60%; height: 44px; border: 0; border-radius: 12px; background: var(--raised); padding: 0 12px; }
+.buttons { display: flex; gap: 10px; }
+.buttons .main { flex: 1; }
+[hidden] { display: none !important; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header><h1 data-t="alarms"></h1><button class="main" id="add" data-t="add" disabled></button></header>
+  <div id="error" role="alert"></div>
+  <div id="list"></div>
+  <p id="message"></p>
+</main>
+<dialog id="edit" aria-labelledby="heading">
+  <form method="dialog" id="form">
+    <div class="row"><h2 id="heading"></h2><button type="button" id="cancel" data-t="cancel"></button></div>
+    <input type="time" id="time" required>
+    <fieldset><legend data-t="repeat"></legend><div class="days" id="days"></div></fieldset>
+    <label class="row"><span data-t="snooze"></span><input type="checkbox" class="switch" id="delay"></label>
+    <label class="row"><span data-t="ringtone"></span><select id="tone"></select></label>
+    <div class="danger" id="failed" role="alert"></div>
+    <div class="buttons"><button type="button" class="danger" id="remove" data-t="remove"></button><button class="main" id="save" data-t="save"></button></div>
+  </form>
+</dialog>
+<script>
+"use strict";
+const ru = (navigator.language || "").startsWith("ru");
+const T = ru ? {
+  alarms: "Будильники", add: "Добавить", cancel: "Отмена", repeat: "Повтор", snooze: "Можно отложить", ringtone: "Мелодия",
+  remove: "Удалить", save: "Сохранить", fresh: "Новый будильник", edit: "Будильник", none: "Будильников пока нет",
+  once: "Один раз", daily: "Каждый день", weekdays: "По будням", weekends: "По выходным", loading: "Загрузка…", sure: "Удалить будильник?",
+  key: "Отсканируйте QR-код на экране устройства: Settings → Phone", net: "Нет связи с устройством. Телефон должен быть в той же сети Wi-Fi.",
+  screen: "Экран устройства не ответил. Попробуйте ещё раз.", on: "Включён", days: ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+} : {
+  alarms: "Alarms", add: "Add", cancel: "Cancel", repeat: "Repeat", snooze: "Allow snooze", ringtone: "Ringtone",
+  remove: "Delete", save: "Save", fresh: "New alarm", edit: "Alarm", none: "No alarms yet",
+  once: "Once", daily: "Every day", weekdays: "Weekdays", weekends: "Weekends", loading: "Loading…", sure: "Delete this alarm?",
+  key: "Scan the QR code on the device: Settings → Phone", net: "Cannot reach the device. The phone must be on the same Wi-Fi.",
+  screen: "The device's screen did not answer. Try again.", on: "On", days: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+};
+const $ = id => document.getElementById(id);
+document.documentElement.lang = ru ? "ru" : "en";
+document.querySelectorAll("[data-t]").forEach(e => { e.textContent = T[e.dataset.t]; });
+T.days.forEach((name, i) => {
+  const label = document.createElement("label"), box = document.createElement("input"), text = document.createElement("span");
+  box.type = "checkbox"; box.value = i + 1; text.textContent = name;
+  label.append(box, text); $("days").append(label);
+});
+
+// The key stays in the address, so that a page put on the home screen keeps it.
+let key = location.hash.slice(1);
+try { if (key) localStorage.setItem("key", key); else key = localStorage.getItem("key") || ""; } catch (e) {}
+
+let alarms = [], ringtones = [], editing = 0, busy = false;
+const pad = n => String(n).padStart(2, "0");
+
+function repeatText(days) {
+  const s = [...days].sort().join("");
+  return s === "" ? T.once : s === "1234567" ? T.daily : s === "12345" ? T.weekdays : s === "67" ? T.weekends
+    : [...s].map(d => T.days[d - 1]).join(", ");
+}
+
+function render() {
+  $("list").replaceChildren(...alarms.map(a => {
+    const row = document.createElement("div"), open = document.createElement("button"), on = document.createElement("input");
+    const time = document.createElement("span"), sub = document.createElement("span");
+    row.className = "alarm" + (a.onoff ? "" : " off");
+    open.className = "open"; time.className = "time"; sub.className = "sub";
+    time.textContent = pad(a.hour) + ":" + pad(a.minute);
+    sub.textContent = repeatText(a.repeatDays);
+    open.append(time, sub); open.onclick = () => show(a);
+    on.type = "checkbox"; on.className = "switch"; on.checked = a.onoff;
+    on.setAttribute("aria-label", T.on + " " + time.textContent);
+    on.onchange = () => send({ op: "enable", id: a.alarmId, on: on.checked });
+    row.append(open, on);
+    return row;
+  }));
+  $("message").textContent = alarms.length ? "" : T.none;
+}
+
+async function call(command) {
+  let r;
+  try {
+    r = await fetch("/api/alarms", {
+      method: command ? "POST" : "GET", headers: { Authorization: "Bearer " + key },
+      body: command ? JSON.stringify(command) : undefined, signal: AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined
+    });
+  } catch (e) { throw new Error(T.net); }
+  if (!r.ok) throw new Error(r.status === 401 ? T.key : T.screen);
+  const v = await r.json();
+  alarms = v.alarms; ringtones = v.ringtones;
+  $("error").textContent = ""; $("add").disabled = false;
+}
+
+async function send(command) {
+  if (busy) { render(); return false; }
+  busy = true; $("save").disabled = $("remove").disabled = true;
+  let ok = true;
+  try { await call(command); } catch (e) {
+    ok = false;
+    if ($("edit").open) $("failed").textContent = e.message;
+    else if (alarms.length || !$("add").disabled) $("error").textContent = e.message;
+    else $("message").textContent = e.message;
+  }
+  busy = false; $("save").disabled = $("remove").disabled = false;
+  if (ok || command) render();
+  return ok;
+}
+
+function show(a) {
+  const now = new Date();
+  editing = a ? a.alarmId : 0;
+  $("heading").textContent = a ? T.edit : T.fresh;
+  $("time").value = a ? pad(a.hour) + ":" + pad(a.minute) : pad(now.getHours()) + ":" + pad(now.getMinutes());
+  $("days").querySelectorAll("input").forEach(b => { b.checked = !!a && a.repeatDays.map(Number).includes(+b.value); });
+  $("delay").checked = a ? !!a.delay : true;
+  $("tone").replaceChildren(...ringtones.map(r => new Option(r.name, r.key)));
+  // The built-in tone is what the device itself starts from.
+  const wanted = a && a.ringtoneKey || "0961bb77";
+  if (ringtones.some(r => r.key === wanted)) $("tone").value = wanted;
+  $("remove").hidden = !a;
+  $("failed").textContent = "";
+  $("edit").showModal();
+}
+
+$("add").onclick = () => show(null);
+$("cancel").onclick = () => $("edit").close();
+$("edit").onclick = e => { if (e.target === $("edit")) $("edit").close(); };
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  const [hour, minute] = $("time").value.split(":").map(Number);
+  const ok = await send({ op: "save", alarm: {
+    alarmId: editing, hour, minute, delay: $("delay").checked, ringtoneKey: $("tone").value,
+    repeatDays: [...$("days").querySelectorAll("input:checked")].map(b => +b.value)
+  } });
+  if (ok) $("edit").close();
+};
+$("remove").onclick = async () => {
+  if (!confirm(T.sure)) return;
+  if (await send({ op: "remove", id: editing })) $("edit").close();
+};
+
+$("message").textContent = T.loading;
+send();
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("edit").open) send(); });
+</script>
+</body>
+</html>
