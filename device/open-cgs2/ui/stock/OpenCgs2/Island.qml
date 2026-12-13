@@ -35,6 +35,8 @@ Item {
     // What is shown: "update", "alarm", "music", "co2" or "".
     readonly property string kind: updateShown ? "update" : snoozed ? "alarm" : spotify.playing ? "music" : co2 >= co2Limit ? "co2" : ""
     readonly property bool shown: kind !== "" && windowDepth === 1 && mainDepth === 1 && screenManager.isScreenOn
+    // The Spotify page shows the same music, so there the island grows for it only on a tap.
+    readonly property bool onMusicPage: kind === "music" && spotify.pageVisible
     // Changes when there is something new to show: the island grows for a moment.
     readonly property string news: kind + "|" + (kind === "update" ? update.state : kind === "music" ? spotify.trackId : kind === "alarm" ? snoozed.alarmId : "")
 
@@ -63,12 +65,19 @@ Item {
     onNewsChanged: {
         if (!shown)
             return;
+        // Not by onMusicPage, which may not have followed `kind` yet.
+        if (kind === "music" && spotify.pageVisible) {
+            // Nor does the card of what was shown before stay open.
+            expanded = false;
+            return;
+        }
         expanded = true;
         collapse.interval = 4000;
         collapse.restart();
         glow.restart();
     }
     onShownChanged: if (!shown) expanded = false
+    onOnMusicPageChanged: if (onMusicPage) expanded = false
     Timer {
         id: collapse
         interval: 4000
