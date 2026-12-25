@@ -10,6 +10,8 @@ OPT=/opt/open-cgs2
 UI=$OPT/ui
 HEALTHY_AFTER=60
 NET_TIMEOUT=120
+SCREEN_MAX_KB=200000
+SCREEN_HARD_MAX_KB=300000
 
 export LC_ALL=zh_CN.utf8 XDG_RUNTIME_DIR=/var/run QT_QPA_FONTDIR=/usr/share/fonts
 export QT_PLUGIN_PATH=$OPT/qt/plugins
@@ -62,6 +64,17 @@ start_screen() {
   screen_since=$(now)
 }
 
+# Qt 5.14 leaks a little on every HTTP request, which would fill the memory in about 50 days.
+limit_screen() {
+  pid=$(pidof qmlscene) || return 0
+  rss=$(awk '/^VmRSS/ {print $2}' /proc/$pid/status 2>/dev/null)
+  max=$SCREEN_HARD_MAX_KB
+  [ "$(cat /sys/class/backlight/backlight/brightness)" != 0 ] || max=$SCREEN_MAX_KB
+  [ "${rss:-0}" -gt $max ] || return 0
+  log "screen uses $rss KB, restarting it"
+  kill -9 $pid
+}
+
 log "supervisor started, mode $(cat /run/open-cgs2-mode 2>/dev/null)"
 screen_since=0
 sensord_since=$(now)
@@ -91,6 +104,7 @@ while :; do
 
   if [ -x $OPT/panel ] && [ -f $STATE/config.json ]; then
     pidof panel >/dev/null || start_panel
+    limit_screen
     if ! pidof qmlscene >/dev/null && [ $((t - screen_since)) -ge 10 ]; then
       start_screen
     fi

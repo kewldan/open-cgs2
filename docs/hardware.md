@@ -25,8 +25,9 @@ supervisor. `/run/open-cgs2-mode` holds the mode.
 The supervisor restarts `sensord` within 5 seconds of exiting, the screen within 10, and
 `wpa_supplicant` and `dhcpcd` when they are gone. When the router has not answered a ping for 2
 minutes it restarts Wi-Fi, and again every 2 minutes until the router answers; it never reboots for
-this. Logs are in `/userdata/open-cgs2/`: `boot.log`, `supervisor.log`, `sensord.log`, `panel.log`
-and `screen.log`.
+this. It also restarts the screen when `qmlscene` passes 200 MB with the backlight off, or 300 MB
+with it on, because Qt 5.14 leaks memory on every HTTP request. Logs are in `/userdata/open-cgs2/`:
+`boot.log`, `supervisor.log`, `sensord.log`, `panel.log` and `screen.log`.
 
 Firmware with a read-only root lacks a JPEG plugin for Qt and `ntpd`; see
 [Installing](install.md#firmware-layouts).
