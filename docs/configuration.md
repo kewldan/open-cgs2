@@ -55,8 +55,12 @@ screen's Settings → Screen pages write and `panel` reads again when it changes
 | `level` | `500` | Backlight level, 20 to 1000. |
 | `idle` | `5` | Minutes without a touch before the screen turns off on battery; `0` keeps it on. |
 | `idle_charging` | `0` | The same on the charger. |
+| `night` | `{"on": false, "from": "00:00", "to": "08:00"}` | When the screen goes off by itself. |
 
-The screen also goes off at midnight and comes back at 8 am.
+## The control panel
+
+[The control panel](panel.md) sets everything here, and the files of the pages, from a browser. The
+device looks for `/userdata/open-cgs2/server.json`, `{"url": "https://HOST", "token": "…"}`.
 
 ## Alarms from a phone
 

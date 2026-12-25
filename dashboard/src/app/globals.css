@@ -1,0 +1,496 @@
+@import "tailwindcss";
+
+@custom-variant light ([data-theme="light"] &);
+/* A phone on its side. */
+@custom-variant short (@media (max-height: 560px));
+
+/* Registered, so that the room's colour can fade from one level to the next. */
+@property --air {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #35d97c;
+}
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #000;
+  --fg: #f3f5f7;
+  --soft: #b9c0ca;
+  --muted: #8c94a1;
+  --line: rgb(255 255 255 / 0.09);
+  --panel: rgb(255 255 255 / 0.045);
+  --panel-2: rgb(255 255 255 / 0.085);
+  --panel-3: rgb(255 255 255 / 0.14);
+  --pop: #14171b;
+  --edge: rgb(255 255 255 / 0.12);
+  --ice: #5fdcff;
+  --on-ice: #00202a;
+  --good: #35d97c;
+  --fair: #ffd02e;
+  --poor: #ff9040;
+  --bad: #ff5252;
+  --cold: #45cbff;
+  --danger: #ff6a62;
+  --danger-soft: rgb(255 82 82 / 0.14);
+  --glow: 0.5;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #e8ebee;
+  --fg: #0b0e12;
+  --soft: #333b46;
+  --muted: #56606d;
+  --line: rgb(10 20 35 / 0.12);
+  --panel: rgb(255 255 255 / 0.66);
+  --panel-2: rgb(10 20 35 / 0.07);
+  --panel-3: rgb(10 20 35 / 0.14);
+  --pop: #fafbfc;
+  --edge: rgb(255 255 255 / 0.9);
+  --ice: #00769a;
+  --on-ice: #fff;
+  --good: #0f9d50;
+  --fair: #cf9500;
+  --poor: #dd6410;
+  --bad: #d3302f;
+  --cold: #0085ba;
+  --danger: #bf2620;
+  --danger-soft: rgb(211 48 47 / 0.1);
+  --glow: 0.34;
+}
+
+html {
+  --air: var(--good);
+  transition: --air 1.6s;
+}
+html[data-air="fair"] {
+  --air: var(--fair);
+}
+html[data-air="poor"] {
+  --air: var(--poor);
+}
+html[data-air="bad"] {
+  --air: var(--bad);
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-bg: var(--bg);
+  --color-fg: var(--fg);
+  --color-soft: var(--soft);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel-2);
+  --color-panel-3: var(--panel-3);
+  --color-pop: var(--pop);
+  --color-ice: var(--ice);
+  --color-on-ice: var(--on-ice);
+  --color-good: var(--good);
+  --color-fair: var(--fair);
+  --color-poor: var(--poor);
+  --color-bad: var(--bad);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-air: var(--air);
+  --color-black: #000;
+  --color-white: #fff;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --font-sans: var(--font-text), system-ui, sans-serif;
+  --font-num: var(--font-digits), "DIN Condensed", sans-serif;
+  /* A spring with a little overshoot, and one without. */
+  --ease-spring: linear(
+    0,
+    0.009,
+    0.035 2.1%,
+    0.141,
+    0.281 6.7%,
+    0.723 12.9%,
+    0.938 16.7%,
+    1.017,
+    1.077,
+    1.121,
+    1.149 24.3%,
+    1.159,
+    1.163,
+    1.161,
+    1.154 29.9%,
+    1.129 32.8%,
+    1.051 39.6%,
+    1.017 43.1%,
+    0.991,
+    0.977 51%,
+    0.974 53.8%,
+    0.975 57.1%,
+    0.997 69.8%,
+    1.003 76.9%,
+    1.004 83.8%,
+    1
+  );
+  --ease-glide: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  html {
+    height: 100%;
+    background: var(--bg);
+    -webkit-tap-highlight-color: transparent;
+    scroll-padding: 96px 0 120px;
+  }
+  body {
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.45;
+    overflow-x: clip;
+    overscroll-behavior-y: none;
+  }
+  button,
+  a,
+  [role="button"],
+  label {
+    touch-action: manipulation;
+  }
+  button:not(:disabled),
+  [role="button"],
+  [role="option"],
+  [role="switch"] {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ice);
+    outline-offset: 3px;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--ice) 35%, transparent);
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  input,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* A pane of glass: a lit upper edge instead of a border around. */
+@utility glass {
+  background: var(--panel);
+  box-shadow:
+    inset 0 1px 0 var(--edge),
+    inset 0 0 0 1px var(--line);
+}
+@utility num {
+  font-family: var(--font-num);
+  font-variant-numeric: lining-nums;
+  letter-spacing: -0.01em;
+}
+@utility tabular {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+@utility roll {
+  letter-spacing: -0.05em;
+}
+/* A finger needs 44px, whatever is drawn. */
+@utility reach {
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 50% 50%;
+    min-width: 44px;
+    min-height: 44px;
+    width: 100%;
+    height: 100%;
+    transform: translate(-50%, -50%);
+  }
+}
+@utility press {
+  transition:
+    transform 0.35s var(--ease-spring),
+    background-color 0.2s,
+    color 0.2s,
+    opacity 0.2s;
+  &:active:not(:disabled):not([aria-disabled="true"]) {
+    transform: scale(0.96);
+    transition-duration: 0.09s, 0.2s, 0.2s, 0.2s;
+  }
+}
+@utility no-bar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Enters from below, one after another by --i. */
+@utility rise {
+  animation: rise 0.55s var(--ease-glide) calc(var(--i, 0) * 45ms) backwards;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+@utility appear {
+  animation: appear 0.3s backwards;
+}
+
+@utility skeleton {
+  background: var(--panel-2);
+  animation: breathe 1.6s ease-in-out infinite alternate;
+}
+@keyframes breathe {
+  from {
+    opacity: 0.9;
+  }
+  to {
+    opacity: 0.4;
+  }
+}
+
+@utility spin {
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* The signature of the device's screen: a lit bar under every reading. */
+@utility lamp {
+  height: 4px;
+  border-radius: 4px;
+  background: var(--lamp);
+  box-shadow: 0 0 14px color-mix(in oklab, var(--lamp) 60%, transparent);
+  transition:
+    background-color 0.8s,
+    box-shadow 0.8s;
+}
+
+/* The room's air behind everything. */
+.ambient {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+.ambient i {
+  position: absolute;
+  width: 90vmax;
+  height: 90vmax;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--air), transparent);
+  will-change: transform;
+}
+.ambient i:first-child {
+  left: -35vmax;
+  top: -62vmax;
+  opacity: calc(var(--glow) * 0.62);
+  animation: drift-a 26s ease-in-out infinite alternate;
+}
+.ambient i:last-child {
+  right: -45vmax;
+  bottom: -66vmax;
+  opacity: calc(var(--glow) * 0.4);
+  animation: drift-b 34s ease-in-out infinite alternate;
+}
+.ambient[data-dim="true"] i {
+  opacity: calc(var(--glow) * 0.16);
+}
+@keyframes drift-a {
+  to {
+    transform: translate3d(28vmax, 9vmax, 0) scale(1.12);
+  }
+}
+@keyframes drift-b {
+  to {
+    transform: translate3d(-24vmax, -10vmax, 0) scale(0.9);
+  }
+}
+
+/* The halves of a flap falling over. */
+@keyframes flap-down {
+  from {
+    transform: rotateX(0);
+  }
+  to {
+    transform: rotateX(-90deg);
+  }
+}
+@keyframes flap-up {
+  from {
+    transform: rotateX(90deg);
+  }
+  to {
+    transform: rotateX(0);
+  }
+}
+@keyframes equalizer {
+  from {
+    transform: scaleY(0.25);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+@keyframes ripple {
+  from {
+    transform: scale(0.9);
+    opacity: 0.7;
+  }
+  to {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+@keyframes shake {
+  20%,
+  60% {
+    transform: translateX(-7px);
+  }
+  40%,
+  80% {
+    transform: translateX(7px);
+  }
+}
+@keyframes spark {
+  0% {
+    transform: translate(0, 0) scale(0.3);
+    opacity: 1;
+  }
+  55% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--dx), var(--dy)) scale(1);
+    opacity: 0;
+  }
+}
+
+/* Dialogs and sheets. */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 0.6);
+  transition: opacity 0.32s;
+  opacity: calc(1 - var(--drawer-swipe-progress, 0));
+}
+[data-theme="light"] .backdrop {
+  background: rgb(20 28 38 / 0.38);
+}
+.backdrop[data-starting-style],
+.backdrop[data-ending-style] {
+  opacity: 0;
+}
+.sheet {
+  background: var(--pop);
+  box-shadow:
+    inset 0 1px 0 var(--edge),
+    0 0 80px rgb(0 0 0 / 0.5);
+  transition: transform 0.5s cubic-bezier(0.32, 1.18, 0.42, 1);
+  transform: translate(var(--drawer-swipe-movement-x, 0), var(--drawer-swipe-movement-y, 0));
+}
+.sheet[data-swiping] {
+  transition: none;
+  user-select: none;
+}
+.sheet[data-ending-style] {
+  transition: transform 0.28s cubic-bezier(0.4, 0, 0.9, 0.6);
+}
+/* The overshoot must not show what is behind the sheet's edge. */
+.sheet::after {
+  content: "";
+  position: absolute;
+  background: var(--pop);
+}
+.sheet[data-swipe-direction="down"]::after {
+  inset: 100% 0 auto;
+  height: 80px;
+}
+.sheet[data-swipe-direction="right"]::after {
+  inset: 0 auto 0 100%;
+  width: 80px;
+}
+.sheet[data-swipe-direction="down"]:is([data-starting-style], [data-ending-style]) {
+  transform: translateY(102%);
+}
+.sheet[data-swipe-direction="right"]:is([data-starting-style], [data-ending-style]) {
+  transform: translateX(102%);
+}
+.pop {
+  transition:
+    transform 0.32s var(--ease-glide),
+    opacity 0.2s;
+  transform-origin: var(--transform-origin, center);
+  background: var(--pop);
+  box-shadow:
+    inset 0 0 0 1px var(--line),
+    0 18px 60px rgb(0 0 0 / 0.45);
+}
+.pop[data-starting-style],
+.pop[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.94) translateY(6px);
+}
+.fold {
+  height: var(--collapsible-panel-height);
+  overflow: hidden;
+  transition:
+    height 0.42s var(--ease-glide),
+    opacity 0.3s;
+}
+.fold[data-starting-style],
+.fold[data-ending-style] {
+  height: 0;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+  .ambient i {
+    animation: none !important;
+  }
+  .press:active {
+    transform: none !important;
+  }
+}

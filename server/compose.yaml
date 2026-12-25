@@ -1,0 +1,39 @@
+# The control panel behind a Traefik that reads Docker labels. Beside this file, .env (mode 600):
+# PANEL_HOST, PANEL_PASSWORD (10 characters or more), DEVICE_TOKEN (32 or more: openssl rand -hex 32),
+# and where they differ PANEL_PATH (such as /panel), PANEL_NETWORK and PANEL_RESOLVER.
+services:
+  panel:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+      args:
+        BASE_PATH: ${PANEL_PATH:-}
+    image: open-cgs2-panel
+    container_name: cgs2-panel
+    restart: unless-stopped
+    environment:
+      PANEL_PASSWORD: ${PANEL_PASSWORD:?}
+      DEVICE_TOKEN: ${DEVICE_TOKEN:?}
+      PUBLIC_URL: https://${PANEL_HOST:?}${PANEL_PATH:-}
+    volumes: [data:/data]
+    networks: [proxy]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    pids_limit: 200
+    logging:
+      options: { max-size: 1m, max-file: "2" }
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ${PANEL_NETWORK:-virtual-hosts}
+      traefik.http.routers.cgs2-panel.rule: Host(`${PANEL_HOST:?}`) && PathPrefix(`${PANEL_PATH:-/}`)
+      traefik.http.routers.cgs2-panel.entrypoints: websecure
+      traefik.http.routers.cgs2-panel.tls.certresolver: ${PANEL_RESOLVER:-myresolver}
+      traefik.http.services.cgs2-panel.loadbalancer.server.port: "8080"
+volumes:
+  data:
+networks:
+  proxy:
+    external: true
+    name: ${PANEL_NETWORK:-virtual-hosts}

@@ -37,6 +37,13 @@ next to it. `Theme` holds the colours, type, spacing and air-quality levels the 
 The kit avoids what the PX30's Mali-G31 draws slowly: no shaders, `layer.enabled`, blurs or
 shadows, and nothing animates while nothing changes.
 
+## The control panel
+
+Every setting of the device in a browser, from anywhere, with the readings live, their history,
+alarms, Wi-Fi, the plug, updates and logs: `server/` (Rust) on a server of your own and
+`dashboard/` (Next.js). The device calls out to it, so no port opens at home, and what is changed on
+either end reaches the other. [The control panel](docs/panel.md) has the set-up and the protocol.
+
 ## The stock screen
 
 With a copy of the stock app (`QingSnow2App`, pulled from your own device) the device shows the
@@ -69,13 +76,14 @@ bring it up:
   its profit.
 - **Rates**: the Central Bank of Russia's USD, EUR and CNY against the rouble, with the last 30
   published days.
-- **GitHub**: 15 weeks of contributions, the latest CI run of three repositories and stars and
-  followers. `/userdata/open-cgs2/github.json` (`{"user": "…", "token": "…", "repos": ["…"]}`) sets
+- **GitHub**: today's and the year's contributions, the last 22 weeks of them and the latest three
+  commits with their CI. `/userdata/open-cgs2/github.json` (`{"user": "…", "token": "…", "repos": ["…"]}`) sets
   them; a token counts private work and allows refreshes every 2 minutes.
 - **Omniflow**: whether it is up with each dependency, who is online on the VPN now, and the
   dashboard's revenue and orders. It reads what panel fetches (below) under the names
-  `omniflow_ready` (`/readyz`), `remnawave` (Remnawave's `/api/system/stats` with its API token) and
-  `omniflow_dashboard` (`/v1/panel/overview/dashboard` with an admin session cookie).
+  `omniflow_ready` (`/readyz`), `omniflow_health` (`/v1/admin/overview/health`) and
+  `omniflow_dashboard` (`/v1/admin/overview/dashboard`), both with a bearer token, and `remnawave`
+  (Remnawave's `/api/system/stats` with its API token).
 - **Spotify**: the cover, track and progress with previous, play/pause and next (Premium). Create
   an app at developer.spotify.com with the redirect URI `http://127.0.0.1:8888/callback`, then run
   `scripts/spotify-auth.py CLIENT_ID --push` with the device connected.
@@ -111,8 +119,8 @@ back. If loading the modules ever brings the kernel down, the next boot skips Bl
 
 QML cannot send a cookie or every header, so panel fetches for it: `/userdata/open-cgs2/fetch.json`
 names requests, `{"NAME": {"url": "https://…", "headers": {"Authorization": "Bearer …"}, "every":
-60}}`, and each answer lands in `/run/open-cgs2/fetch/NAME.json`. Keep the tokens in these files
-only; they never leave the device.
+60}}`, and each answer lands in `/run/open-cgs2/fetch/NAME.json`. The tokens stay in these files,
+unless the control panel is set up: its server then keeps a copy of every setting, tokens included.
 
 `ui/stock` stands in for what the stock app's C++ gave its QML: `Root.qml` runs the stock
 `main.qml` with the objects it reads, `Qing/Snow` has the enums, and `OpenCgs2` has the readings

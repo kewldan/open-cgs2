@@ -1,0 +1,45 @@
+{
+  "name": "dashboard",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.5.0",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "dev:mock": "node mock/dev.mjs",
+    "mock": "node mock/server.mjs",
+    "build": "next build",
+    "lint": "bun lint --max-warnings 0",
+    "fmt": "bun fmt",
+    "fmt:check": "bun fmt --check",
+    "typecheck": "next typegen && bun check",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.10.0",
+    "@dnd-kit/dom": "^0.5.4",
+    "@dnd-kit/helpers": "^0.5.4",
+    "@dnd-kit/react": "^0.5.4",
+    "lucide-react": "^1.96.0",
+    "motion": "^15.0.3",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sonner": "^2.0.8",
+    "zustand": "^5.1.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/bun": "^1.5.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "bun": "1.5.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.1.2",
+    "ws": "^8.23.4"
+  }
+}

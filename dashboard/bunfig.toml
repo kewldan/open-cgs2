@@ -1,0 +1,22 @@
+[fmt]
+printWidth = 120
+sortImports = true
+ignorePatterns = ["next-env.d.ts"]
+
+[fmt.sortTailwindcss]
+stylesheet = "./src/app/globals.css"
+functions = ["cx"]
+
+[lint]
+ignorePatterns = ["next-env.d.ts"]
+
+# Everything that is wrong rather than a matter of taste: React with its compiler's checks, jsx-a11y and Next.js too.
+[lint.categories]
+correctness = "error"
+
+[lint.rules]
+"react/rules-of-hooks" = "error"
+# The widgets here (radio groups, spin buttons, sliders, drawings) follow the ARIA patterns with roles on purpose.
+"jsx-a11y/prefer-tag-over-role" = "off"
+# A box that scrolls must take the focus, or the keyboard cannot scroll it.
+"jsx-a11y/no-noninteractive-tabindex" = ["error", { roles = ["region", "log"], tags = [] }]
