@@ -17,9 +17,11 @@ case "$1" in
 esac
 
 chmod 666 /data/* -R
-# The stock line above opens every file in /data; config.json holds the Home Assistant token and
-# the household key.
-chmod 600 /userdata/open-cgs2/config.json 2>/dev/null
+# The stock line above opens every file in /data; these hold passwords, tokens and keys.
+for f in config server link relay github spotify fetch portfolio plug; do
+  chmod 600 /userdata/open-cgs2/$f.json 2>/dev/null
+done
+chmod 600 /userdata/open-cgs2/web-key 2>/dev/null
 hwclock -s -u
 
 mkdir -p /data/etc/wifi

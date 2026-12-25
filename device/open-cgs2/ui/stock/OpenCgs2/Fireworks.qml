@@ -10,6 +10,8 @@ import Qing.Controls 1.0
 Item {
     id: show
     property bool forced: false
+    // The control panel can do without the New Year's.
+    property bool newYear: true
     property bool dismissed: false
     property int countdown: 0
     property int year: new Date().getFullYear()
@@ -26,12 +28,26 @@ Item {
     function check() {
         var now = new Date();
         var m = now.getMonth(), d = now.getDate(), h = now.getHours(), min = now.getMinutes(), s = now.getSeconds();
-        countdown = m === 11 && d === 31 && h === 23 && min === 59 && s >= 50 ? 60 - s : 0;
-        festive = m === 0 && d === 1 && h === 0 && min < 15;
+        countdown = newYear && m === 11 && d === 31 && h === 23 && min === 59 && s >= 50 ? 60 - s : 0;
+        festive = newYear && m === 0 && d === 1 && h === 0 && min < 15;
         eve = m === 11 && d === 31 && h === 23 && min >= 58;
         year = festive || forced ? now.getFullYear() + (m === 11 ? 1 : 0) : now.getFullYear() + 1;
         if (!festive && countdown === 0 && !forced)
             dismissed = false;
+    }
+
+    // From the control panel: until a tap, or for three minutes, as they keep the GPU busy.
+    function play(on) {
+        forced = on;
+        dismissed = !on;
+        check();
+        if (on)
+            over.restart();
+    }
+    Timer {
+        id: over
+        interval: 180000
+        onTriggered: show.forced = false
     }
 
     // Four times a second only around the show; the rest of the year a look every 20 s is enough

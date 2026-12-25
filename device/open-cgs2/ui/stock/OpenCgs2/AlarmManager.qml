@@ -8,7 +8,7 @@ Item {
     id: manager
     property RingtoneManager ringtones
     readonly property string file: "file:///userdata/open-cgs2/alarms.json"
-    readonly property int snoozeMinutes: 9
+    readonly property int snoozeMinutes: ringtones ? ringtones.snoozeMinutes : 9
 
     // {alarmId, hour, minute, displayTime, repeatDays: [1 Monday … 7 Sunday], onoff, delay, ringtoneKey}
     property var alarms: []
@@ -96,7 +96,16 @@ Item {
         save();
     }
 
-    // Changes from the phone's page (panel/src/web_alarms.rs), which has checked them: a list of commands
+    // The control panel's list in place of ours, already checked by panel.
+    function replaceAlarms(list) {
+        alarms = list.map(function(a) {
+            return make(a.alarmId, a.hour, a.minute, a.repeatDays, a.ringtoneKey || ringtones.defaultRingtoneKey, a.delay, a.onoff);
+        });
+        delayedAlarms = delayedAlarms.filter(function(d) { return alarms.some(function(a) { return a.alarmId === d.alarmId && a.onoff; }); });
+        save();
+    }
+
+    // Changes from the phone's page and the control panel (panel/src/web_alarms.rs), which has checked them: a list of commands
     // numbered `n`, each carried out once and answered with its number and the alarms after it.
     function runCommands(list) {
         var news = list.filter(function(c) { return c.n > lastCommand; });
@@ -109,6 +118,8 @@ Item {
                 setAlarmEnable(c.id, c.on);
             else if (c.op === "remove")
                 removeAlarm(c.id);
+            else if (c.op === "replace")
+                replaceAlarms(c.alarms);
             lastCommand = c.n;
         });
         save(function() {

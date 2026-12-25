@@ -1,27 +1,22 @@
 import QtQuick 2.14
 
-// Four green bars that dance while the music plays and lie low while it is paused.
+// Four green bars that dance to the island's `beat` while the music plays and lie low while it is
+// paused (-1).
 Row {
-    property bool playing: false
+    id: bars
+    property int beat: -1
     spacing: 4
     height: 26
     Repeater {
         model: 4
         Rectangle {
-            id: bar
             anchors.bottom: parent.bottom
             width: 5
             radius: 2.5
             color: "#1ed760"
-            height: 5
-            SequentialAnimation on height {
-                running: playing
-                loops: Animation.Infinite
-                NumberAnimation { to: 8 + (index * 7) % 18; duration: 210 + index * 45; easing.type: Easing.InOutSine }
-                NumberAnimation { to: 26 - (index * 5) % 12; duration: 260 + index * 30; easing.type: Easing.InOutSine }
-                NumberAnimation { to: 6 + (index * 11) % 14; duration: 190 + index * 55; easing.type: Easing.InOutSine }
-                onRunningChanged: if (!running) bar.height = 5
-            }
+            // Two waves of their own for each bar, 5 to 26 px together.
+            height: bars.beat < 0 ? 5 : 15.5 + 6.5 * Math.sin(bars.beat * (0.62 + index * 0.09) + index * 1.9)
+                                             + 4 * Math.sin(bars.beat * (0.29 + index * 0.05) + index * 0.7)
         }
     }
 }

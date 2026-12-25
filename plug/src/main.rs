@@ -22,6 +22,7 @@ use fabric::Fabric;
 use serde_json::json;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const STATE: &str = "/run/open-cgs2/plug.json";
@@ -37,10 +38,17 @@ pub fn say(msg: &str) {
     }
 }
 
+/// Written when it changes: the loop comes by several times a second.
 fn write_state(v: &serde_json::Value) {
+    static WRITTEN: Mutex<String> = Mutex::new(String::new());
+    let mut written = WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
+    let text = v.to_string();
+    if *written == text {
+        return;
+    }
     let tmp = format!("{STATE}.tmp");
-    if std::fs::write(&tmp, v.to_string()).is_ok() {
-        let _ = std::fs::rename(tmp, STATE);
+    if std::fs::write(&tmp, &text).and_then(|_| std::fs::rename(tmp, STATE)).is_ok() {
+        *written = text;
     }
 }
 
@@ -170,6 +178,18 @@ fn unpair() -> std::io::Result<()> {
     Ok(())
 }
 
+/// Whether someone may be looking at the plug's readings: the screen is lit, or the control panel's
+/// dashboard is open (panel/src/link).
+fn seen() -> bool {
+    let dark = std::fs::read_to_string("/sys/class/backlight/backlight/brightness").is_ok_and(|b| b.trim() == "0");
+    !dark || std::path::Path::new("/run/open-cgs2/watched").exists()
+}
+
+/// When the fabric's file last changed.
+fn fabric_at() -> Option<std::time::SystemTime> {
+    std::fs::metadata(fabric::path()).and_then(|m| m.modified()).ok()
+}
+
 /// Serves the screen: commands from /run/open-cgs2/plug-cmd, state in /run/open-cgs2/plug.json.
 fn serve() -> std::io::Result<()> {
     SERVING.store(true, Ordering::Relaxed);
@@ -178,6 +198,11 @@ fn serve() -> std::io::Result<()> {
     let mut meter: Option<commission::Meter> = None;
     let mut next_poll = Instant::now();
     let mut next_connect = Instant::now();
+    let mut fabric: Option<Fabric> = None;
+    let mut loaded = None;
+    // What went wrong with pairing stays until the next try.
+    let mut failed = false;
+    let mut watched = true;
     loop {
         let command = std::fs::read_to_string(COMMAND).ok();
         if command.is_some() {
@@ -186,15 +211,23 @@ fn serve() -> std::io::Result<()> {
         let command = command.map(|c| c.trim().to_string());
         if let Some(code) = command.as_deref().and_then(|c| c.strip_prefix("pair ")) {
             session = None;
+            failed = false;
             if let Err(e) = setup::parse(code).and_then(|c| commission::pair(&c)) {
                 write_state(&json!({ "paired": false, "error": e.to_string() }));
+                failed = true;
                 std::thread::sleep(Duration::from_secs(1));
                 continue;
             }
             next_connect = Instant::now();
         }
-        let Ok(mut f) = Fabric::load() else {
-            if command.is_none() {
+        let at = fabric_at();
+        if at.is_none() || at != loaded {
+            fabric = at.and_then(|_| Fabric::load().ok());
+            loaded = at;
+        }
+        let Some(f) = fabric.as_mut() else {
+            session = None;
+            if command.is_none() && !failed {
                 write_state(&json!({ "paired": false }));
             }
             std::thread::sleep(Duration::from_millis(300));
@@ -205,7 +238,7 @@ fn serve() -> std::io::Result<()> {
             continue;
         };
         if session.is_none() && Instant::now() >= next_connect {
-            match commission::connect(&f, p.node, Some(&p.addr), Duration::from_secs(15)) {
+            match commission::connect(f, p.node, Some(&p.addr), Duration::from_secs(15)) {
                 Ok((addr, s)) => {
                     if addr.to_string() != p.addr {
                         f.plug = Some(fabric::Plug { addr: addr.to_string(), ..p.clone() });
@@ -219,6 +252,11 @@ fn serve() -> std::io::Result<()> {
                     next_connect = Instant::now() + Duration::from_secs(20);
                 }
             }
+        }
+        // Someone looks again: with fresh readings.
+        let before = std::mem::replace(&mut watched, seen());
+        if watched && !before {
+            next_poll = Instant::now();
         }
         if let Some(s) = session.as_mut() {
             let result = match command.as_deref() {
@@ -234,7 +272,7 @@ fn serve() -> std::io::Result<()> {
                     // A plug without a meter just reports nothing.
                     meter = commission::meter(s, p.endpoint).ok();
                     // Power changes while it is on; off, only the voltage does.
-                    next_poll = Instant::now() + Duration::from_secs(if state { 3 } else { 10 });
+                    next_poll = Instant::now() + Duration::from_secs(if !watched { 60 } else if state { 3 } else { 10 });
                 }
                 Some(Err(e)) => {
                     eprintln!("plug: {e}");

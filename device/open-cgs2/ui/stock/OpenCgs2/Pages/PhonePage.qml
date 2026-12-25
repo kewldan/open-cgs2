@@ -3,7 +3,7 @@ import Qing.Controls 1.0
 import Qing.Frames 1.0
 
 // Settings → Phone: the link to the alarms' page (panel/src/web_alarms.rs) as a QR code. With a
-// relay it is the link that works anywhere; a tap shows the home network's, and back.
+// relay, or the control panel (panel/src/link), it is the link that works anywhere; a tap shows the home network's, and back.
 QPage {
     id: control
     title: "Phone"
@@ -76,7 +76,8 @@ QPage {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 font.pixelSize: 28
-                text: control.away ? "Scan to set alarms from a phone, anywhere\nTap the code for the same Wi-Fi only"
+                text: control.away && control.info.away.panel ? "Scan to open the control panel\nTap the code for the alarms on the same Wi-Fi"
+                    : control.away ? "Scan to set alarms from a phone, anywhere\nTap the code for the same Wi-Fi only"
                                    : "Scan to set alarms from a phone\non the same Wi-Fi"
             }
         }

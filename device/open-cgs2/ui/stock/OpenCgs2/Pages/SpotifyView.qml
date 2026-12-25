@@ -18,41 +18,32 @@ Item {
 
     function restore() {}
 
-    // The progress bar runs from where the track is to its end while playing and on the screen.
-    function run() {
-        ticker.stop();
-        position = spotify.positionNow();
-        if (visible && track && track.playing && track.duration > position) {
-            ticker.from = position;
-            ticker.to = track.duration;
-            ticker.duration = track.duration - position;
-            ticker.start();
-        }
-    }
+    function run() { position = spotify.positionNow(); }
 
     function clock(ms) {
         var s = Math.floor(ms / 1000);
         return Math.floor(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + s % 60;
     }
 
-    NumberAnimation {
-        id: ticker
-        target: page
-        property: "position"
+    // The bar moves a pixel in a third of a second or so: four steps a second look the same as
+    // sixty and leave the rest of the frames undrawn.
+    Timer {
+        interval: 250
+        running: page.visible && spotify.playing && !uiPrefs.swiping && screenManager.isScreenOn
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: page.run()
     }
     onTrackChanged: run()
     Connections {
         target: spotify
         function onTrackIdChanged() { swap.restart(); }
     }
-    // Off the screen the progress stands still (it would redraw the window 60 times a second from
-    // behind another page); Spotify is asked more often while the page shows.
+    // Spotify is asked more often while the page shows.
     onVisibleChanged: {
         spotify.pageVisible = visible;
         if (visible)
             run();
-        else
-            ticker.stop();
     }
     Component.onCompleted: spotify.pageVisible = visible
 

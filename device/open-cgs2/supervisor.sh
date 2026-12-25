@@ -15,6 +15,11 @@ NET_TIMEOUT=120
 export LC_ALL=zh_CN.utf8 XDG_RUNTIME_DIR=/var/run QT_QPA_FONTDIR=/usr/share/fonts
 export QT_PLUGIN_PATH=$OPT/qt/plugins
 export QT_QPA_EGLFS_ALWAYS_SET_MODE=1 QT_QPA_EGLFS_KMS_ATOMIC=1
+# A page that slides is one batch moved by its matrix. By default Qt does so only for pages of more
+# than 64 nodes; ours have fewer, and it sorted and sent to the GPU all their vertices again on
+# every frame of a swipe. Less work, though on the device it made no difference to the frame rate:
+# what did is `pace` in UiPrefs.qml.
+export QSG_RENDERER_BATCH_NODE_THRESHOLD=1
 export QT_QPA_EGLFS_WIDTH=720 QT_QPA_EGLFS_HEIGHT=720 QT_QPA_EGLFS_PHYSICAL_WIDTH=720 QT_QPA_EGLFS_PHYSICAL_HEIGHT=720
 
 echo $$ > /run/open-cgs2-supervisor.pid
@@ -32,11 +37,19 @@ trim() {
   rm -f $1.tmp
 }
 
-now() { cut -d. -f1 /proc/uptime; }
+# Without a program of its own, as what the loop below runs every 5 s is not.
+now() { read -r up _ < /proc/uptime; echo "${up%%.*}"; }
 
-# Whether a process has this name; unlike busybox pidof, which takes btbridge, a link to plug,
+# The processes' names in one pass and without a program for each, which some twenty every 5 seconds
+# came to; then whether one is there. By name, as busybox pidof takes btbridge, a link to plug,
 # for plug.
-running() { cat /proc/[0-9]*/comm 2>/dev/null | grep -qx "$1"; }
+look() {
+  names=" "
+  for c in /proc/[0-9]*/comm; do
+    read -r name < "$c" && names="$names$name "
+  done 2>/dev/null
+}
+running() { case "$names" in *" $1 "*) return 0 ;; esac; return 1; }
 
 # The default route's gateway, else the router dhcpcd was given, which LAN-only mode keeps out of
 # the routing table (dhcpcd -U needs a lease file, which read-only firmware does not keep).
@@ -44,6 +57,17 @@ router() {
   gw=$(ip route | sed -n 's/^default via \([0-9.]*\).*/\1/p' | head -n 1)
   [ -n "$gw" ] || gw=$(dhcpcd -U wlan0 2>/dev/null | sed -n "s/^routers='\{0,1\}\([0-9.]*\).*/\1/p" | head -n 1)
   echo "$gw"
+}
+
+# The firmware's ntpd takes its server from a file.
+ntp_conf() {
+  if [ -s $STATE/ntp-server ]; then
+    printf 'server %s iburst\nrestrict default nomodify nopeer noquery limited kod\nrestrict 127.0.0.1\nrestrict [::1]\n' \
+      "$(cat $STATE/ntp-server)" > /run/open-cgs2/ntp.conf
+    echo /run/open-cgs2/ntp.conf
+  else
+    echo /etc/ntp.conf
+  fi
 }
 
 # Files in /userdata can lose their executable bit across a reboot on some firmware.
@@ -98,11 +122,13 @@ start_screen() {
 # firmware comes up instead of a black screen. Without a config there is no screen to wait for.
 screen_healthy() {
   [ -x $OPT/panel ] && [ -f $STATE/config.json ] || return 0
-  pidof panel >/dev/null && pidof qmlscene >/dev/null && [ $screen_since != 0 ] && [ $((t - screen_since)) -ge $HEALTHY_AFTER ]
+  running panel && running qmlscene && [ $screen_since != 0 ] && [ $((t - screen_since)) -ge $HEALTHY_AFTER ]
 }
 
 log "supervisor started, mode $(cat /run/open-cgs2-mode 2>/dev/null)"
 load_bt
+# The init script has started the firmware's ntpd with the firmware's servers.
+[ -x $OPT/ntpd ] || [ ! -s $STATE/ntp-server ] || killall ntpd 2>/dev/null
 screen_since=0
 sensord_since=$(now)
 restarts=0
@@ -114,11 +140,13 @@ UPDATE_EVERY=1800
 UPDATE_FIRST=300
 update_checked=$(($(now) - UPDATE_EVERY + UPDATE_FIRST))
 
+trimmed=0
 while :; do
   t=$(now)
+  look
 
   # sensord feeds the hardware watchdog, so a sensord that cannot start ends in a reboot.
-  if ! pidof sensord >/dev/null; then
+  if ! running sensord; then
     [ $((t - window_start)) -lt 300 ] || { window_start=$t; restarts=0; }
     restarts=$((restarts + 1))
     if [ $restarts -gt 5 ]; then
@@ -133,26 +161,25 @@ while :; do
   fi
 
   if [ -x $OPT/panel ] && [ -f $STATE/config.json ]; then
-    pidof panel >/dev/null || start_panel
-    if ! pidof qmlscene >/dev/null && [ $((t - screen_since)) -ge 10 ]; then
+    running panel || start_panel
+    if ! running qmlscene && [ $((t - screen_since)) -ge 10 ]; then
       start_screen
     fi
   fi
   # plug pauses the bridge while it pairs over Bluetooth itself; a pause it left behind expires.
-  find /run/open-cgs2/bt-paused -mmin +10 -delete 2>/dev/null
+  [ ! -e /run/open-cgs2/bt-paused ] || find /run/open-cgs2/bt-paused -mmin +10 -delete 2>/dev/null
   if [ $bt_ok = 1 ] && [ ! -f /run/open-cgs2/bt-paused ]; then
     running btbridge || { log "starting btbridge"; $OPT/btbridge bridge </dev/null >/dev/null 2>>$STATE/bt.log & }
-    pidof bluetoothd >/dev/null || /usr/libexec/bluetooth/bluetoothd -n </dev/null >/dev/null 2>>$STATE/bt.log &
+    running bluetoothd || /usr/libexec/bluetooth/bluetoothd -n </dev/null >/dev/null 2>>$STATE/bt.log &
   fi
-  trim $STATE/bt.log
   if [ -x $OPT/plug ] && ! running plug; then
     log "starting plug"
     $OPT/plug serve </dev/null >/dev/null 2>>$STATE/plug.log &
   fi
-  trim $STATE/panel.log
-  trim $STATE/screen.log
-  trim $STATE/sensord.log
-  trim $STATE/plug.log
+  if [ $((t - trimmed)) -ge 60 ]; then
+    trimmed=$t
+    for l in panel screen sensord plug bt; do trim $STATE/$l.log; done
+  fi
 
   # Updates (update.sh): a first look UPDATE_FIRST seconds after start, then every UPDATE_EVERY, or
   # at once when the screen asks for one. update.sh keeps a second copy from starting.
@@ -180,17 +207,21 @@ while :; do
       net_ok=$t
     fi
   fi
-  if ! pidof wpa_supplicant >/dev/null && ! grep -q wifi_disabled=true /data/etc/setting.ini; then
+  if ! running wpa_supplicant && ! grep -q wifi_disabled=true /data/etc/setting.ini; then
     log "restarting wpa_supplicant"
     wpa_supplicant -Dnl80211 -iwlan0 -c/data/cfg/wpa_supplicant.conf </dev/null >/dev/null 2>&1 &
   fi
-  if ! pidof dhcpcd >/dev/null; then
+  if ! running dhcpcd; then
     log "restarting dhcpcd"
     /etc/init.d/S41dhcpcd start </dev/null >/dev/null 2>&1
   fi
-  if [ -x $OPT/ntpd ] && ! pidof ntpd >/dev/null; then
+  if [ -x $OPT/ntpd ] && ! running ntpd; then
     log "starting ntpd"
     $OPT/ntpd -n -p "$(cat $STATE/ntp-server 2>/dev/null || echo pool.ntp.org)" </dev/null >/dev/null 2>&1 &
+  elif [ ! -x $OPT/ntpd ] && [ -x /usr/sbin/ntpd ] && ! running ntpd; then
+    # The firmware's own, which panel stops when the server is changed.
+    log "starting ntpd"
+    /usr/sbin/ntpd -n -g -c "$(ntp_conf)" </dev/null >/dev/null 2>&1 &
   fi
 
   sleep 5

@@ -25,11 +25,14 @@ Item {
         x.send(text);
     }
 
+    // The answer last taken: the same one again changes nothing on the page.
+    property string last: ""
     function poll() {
         var x = new XMLHttpRequest();
         x.onreadystatechange = function() {
-            if (x.readyState !== XMLHttpRequest.DONE)
+            if (x.readyState !== XMLHttpRequest.DONE || (x.responseText === page.last && page.wanted === null))
                 return;
+            page.last = x.responseText;
             try {
                 var v = JSON.parse(x.responseText);
                 if (page.wanted !== null && v.on === page.wanted)

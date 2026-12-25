@@ -96,37 +96,28 @@ pub const PATCHES: &[(&str, &str, &str)] = &[
                     onClicked: openPage("qrc:/History/HUMI/HUMIHistoryPage.qml")
                 }"#,
     ),
-    // Our pages among the stock main pages, after the readings (ui/stock/OpenCgs2/Pages).
+    // Our pages among the stock main pages, after the readings, the ones and in the order that
+    // ui.json says (UiPrefs.qml): put in once the stock page has settled its own.
     (
         "Main/MainPage.qml",
-        r#"                        source: "qrc:/Main/Views/AirDatas/AirDatasView.qml"
-                    }"#,
-        r#"                        source: "qrc:/Main/Views/AirDatas/AirDatasView.qml"
-                    }
-                    ListElement {
-                        name: "cryptoView"
-                        source: "qrc:/OpenCgs2/Pages/CryptoView.qml"
-                    }
-                    ListElement {
-                        name: "ratesView"
-                        source: "qrc:/OpenCgs2/Pages/RatesView.qml"
-                    }
-                    ListElement {
-                        name: "githubView"
-                        source: "qrc:/OpenCgs2/Pages/GithubView.qml"
-                    }
-                    ListElement {
-                        name: "omniflowView"
-                        source: "qrc:/OpenCgs2/Pages/OmniflowView.qml"
-                    }
-                    ListElement {
-                        name: "spotifyView"
-                        source: "qrc:/OpenCgs2/Pages/SpotifyView.qml"
-                    }
-                    ListElement {
-                        name: "plugView"
-                        source: "qrc:/OpenCgs2/Pages/PlugView.qml"
-                    }"#,
+        r#"                        if(-1 !== global.currentMainPageIndex) {
+                            view.currentIndex = global.currentMainPageIndex;
+                        }
+"#,
+        r#"                        if(-1 !== global.currentMainPageIndex) {
+                            view.currentIndex = global.currentMainPageIndex;
+                        }
+                        uiPrefs.arrange(model, view);
+                        uiPrefs.pagesChanged.connect(control.arrangePages);
+"#,
+    ),
+    (
+        "Main/MainPage.qml",
+        r#"    function insertPage(target, name, source) {
+"#,
+        r#"    function arrangePages() { uiPrefs.arrange(model, view); }
+    function insertPage(target, name, source) {
+"#,
     ),
     // The main pages sit side by side in a PathView and Qt draws them all, on screen or not: about
     // 114 draw calls a frame, 13 ms of the render thread's 16.6. Hidden while off the screen, a
@@ -150,6 +141,21 @@ pub const PATCHES: &[(&str, &str, &str)] = &[
                             running: loader.status === Loader.Ready
                             onTriggered: loader.drawn = true
                         }
+"#,
+    ),
+    // Tells our side while the pages are swiped, so that nothing else takes the frames' time.
+    (
+        "Main/MainPage.qml",
+        r#"            PathView {
+                id: view
+"#,
+        r#"            Binding {
+                target: uiPrefs
+                property: "swiping"
+                value: view.moving
+            }
+            PathView {
+                id: view
 "#,
     ),
     // The small cards under the clock centre their text on the whole card, so a wide value such as

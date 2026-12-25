@@ -46,12 +46,14 @@ Item {
         x.onreadystatechange = function() {
             if (x.readyState !== XMLHttpRequest.DONE)
                 return;
-            var v = null;
-            try {
-                v = x.responseText ? JSON.parse(x.responseText) : null;
-            } catch (e) {}
-            if (done)
-                done(x.status, v);
+            uiPrefs.whenStill(function() {
+                var v = null;
+                try {
+                    v = x.responseText ? JSON.parse(x.responseText) : null;
+                } catch (e) {}
+                if (done)
+                    done(x.status, v);
+            });
         };
         x.open(method, url);
         return x;
@@ -157,20 +159,28 @@ Item {
         triggeredOnStart: true
         onTriggered: spotify.poll()
     }
-    onPageVisibleChanged: if (pageVisible) poll()
+    onPageVisibleChanged: if (pageVisible) uiPrefs.whenStill(poll)
 
-    Component.onCompleted: {
+    function load() {
         var x = new XMLHttpRequest();
         x.onreadystatechange = function() {
             if (x.readyState !== XMLHttpRequest.DONE)
                 return;
+            var v = null;
             try {
-                var v = JSON.parse(x.responseText);
-                if (v.client_id && v.client_secret && v.refresh_token)
-                    config = v;
+                v = JSON.parse(x.responseText);
             } catch (e) {}
+            // Another sign-in: nothing of the last one holds.
+            accessToken = "";
+            notice = "";
+            config = v && v.client_id && v.client_secret && v.refresh_token ? v : null;
+            if (config)
+                poll();
+            else
+                track = null;
         };
         x.open("GET", "file:///userdata/open-cgs2/spotify.json");
         x.send();
     }
+    Component.onCompleted: load()
 }

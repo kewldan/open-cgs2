@@ -6,7 +6,8 @@ import "cache.js" as Cache
 // the last 30 published days walked back once a day). Each list is replaced whole when it changes,
 // so the pages' bindings see it.
 //
-// /userdata/open-cgs2/portfolio.json holds what you own: {"BTC": 0.05, "ETH": {"amount": 1.2,
+// /userdata/open-cgs2/market.json names the coins and currencies: {"coins": [{"symbol", "pair",
+// "name"}], "currencies": [{"code", "name"}]}. portfolio.json holds what you own: {"BTC": 0.05, "ETH": {"amount": 1.2,
 // "cost": 2400}}, amounts in coins and costs (optional) in dollars paid. With it the Crypto page
 // leads with the portfolio's worth, its day and, with costs, its profit; its coins are the ones
 // shown.
@@ -16,6 +17,7 @@ QtObject {
     // [symbol, Binance pair, name] of each coin shown, the first one big.
     property var coinList: [["BTC", "BTCUSDT", "Bitcoin"], ["ETH", "ETHUSDT", "Ethereum"], ["SOL", "SOLUSDT", "Solana"]]
     // [CBR code, name] of the currencies shown against the rouble, the first one big.
+    property var known: coinList
     property var currencyList: [["USD", "US Dollar"], ["EUR", "Euro"], ["CNY", "Chinese Yuan"]]
 
     // Tickers as TickerPage shows them: {symbol, name, unit, value, change, changeText, history}.
@@ -82,13 +84,15 @@ QtObject {
         x.onreadystatechange = function() {
             if (x.readyState !== XMLHttpRequest.DONE)
                 return;
-            var v = null;
-            if (x.status === 200 || (x.status === 0 && x.responseText !== "")) {
-                try {
-                    v = JSON.parse(x.responseText);
-                } catch (e) {}
-            }
-            done(v);
+            uiPrefs.whenStill(function() {
+                var v = null;
+                if (x.status === 200 || (x.status === 0 && x.responseText !== "")) {
+                    try {
+                        v = JSON.parse(x.responseText);
+                    } catch (e) {}
+                }
+                done(v);
+            });
         };
         x.open("GET", url);
         x.send();
@@ -100,6 +104,7 @@ QtObject {
     }
 
     function updateCoins() {
+        coinsAsked = Date.now();
         var pairs = coinList.map(function(c) { return '"' + c[1] + '"'; }).join(",");
         get("https://api.binance.com/api/v3/ticker/24hr?symbols=" + encodeURIComponent("[" + pairs + "]"), function(v) {
             if (!v || !v.length)
@@ -121,9 +126,11 @@ QtObject {
     }
 
     function updateCandles() {
+        candlesAsked = Date.now();
         coinList.forEach(function(pair, i) {
             get("https://api.binance.com/api/v3/klines?interval=30m&limit=48&symbol=" + pair[1], function(v) {
-                if (!v || !v.length)
+                // The list may have changed meanwhile.
+                if (!v || !v.length || !coinList[i] || coinList[i][1] !== pair[1])
                     return;
                 var next = coins.slice();
                 next[i] = Object.assign({}, next[i], { history: v.map(function(k) { return Number(k[4]); }) });
@@ -184,16 +191,30 @@ QtObject {
         });
     }
 
+    // Set by the Crypto page while it is on the screen; otherwise prices are only kept warm, and
+    // nothing is asked in the dark. A timer that starts again asks at once, one whose interval
+    // changes does not, so the page asks for what is older than it would be there.
+    property bool watched: false
+    property double coinsAsked: 0
+    property double candlesAsked: 0
+    onWatchedChanged: {
+        if (!watched)
+            return;
+        if (Date.now() - coinsAsked >= 30000)
+            updateCoins();
+        if (Date.now() - candlesAsked >= 300000)
+            updateCandles();
+    }
     property Timer coinTimer: Timer {
-        interval: 30000
-        running: true
+        interval: market.watched ? 30000 : 300000
+        running: screenManager.isScreenOn
         repeat: true
         triggeredOnStart: true
         onTriggered: market.updateCoins()
     }
     property Timer candleTimer: Timer {
-        interval: 300000
-        running: true
+        interval: market.watched ? 300000 : 1800000
+        running: screenManager.isScreenOn
         repeat: true
         triggeredOnStart: true
         onTriggered: market.updateCandles()
@@ -216,36 +237,61 @@ QtObject {
         return live ? null : cached;
     }
 
-    Component.onCompleted: {
-        Cache.load("coins", function(v) {
-            var c = restore(v, coins, coinsLive);
-            if (c)
-                coins = c;
+    Component.onCompleted: load()
+
+    // Both files, at the start and when the control panel changes one.
+    property bool started: false
+    function load() {
+        get("file:///userdata/open-cgs2/market.json", function(m) {
+            get("file:///userdata/open-cgs2/portfolio.json", function(p) {
+                show(m || {}, p || {});
+            });
         });
-        Cache.load("rates", function(v) {
-            var r = restore(v, rates, ratesLive);
-            if (r)
-                rates = r;
-        });
-        loadPortfolio();
     }
 
-    function loadPortfolio() { get("file:///userdata/open-cgs2/portfolio.json", function(v) {
-        if (!v)
-            return;
+    function show(m, p) {
+        if (m.coins && m.coins.length)
+            known = m.coins.map(function(c) { return [c.symbol, c.pair, c.name || c.symbol]; });
         var h = {}, list = [];
-        Object.keys(v).forEach(function(sym) {
-            var e = v[sym], s = sym.toUpperCase();
+        Object.keys(p).forEach(function(sym) {
+            var e = p[sym], s = sym.toUpperCase();
             h[s] = typeof e === "number" ? { amount: e, cost: 0 } : { amount: Number(e.amount) || 0, cost: Number(e.cost) || 0 };
-            var known = coinList.find(function(c) { return c[0] === s; });
-            list.push(known || [s, s + "USDT", s]);
+            list.push(known.find(function(c) { return c[0] === s; }) || [s, s + "USDT", s]);
         });
         if (list.length === 0)
-            return;
-        coinList = list;
-        coins = list.map(function(c) { return blank(c[0], c[2], "USD"); });
+            list = known;
+        var first = !started, before = JSON.stringify(coinList);
+        if (JSON.stringify(list) !== before) {
+            coins = list.map(function(c) { return coins.find(function(o) { return o.symbol === c[0]; }) || blank(c[0], c[2], "USD"); });
+            coinList = list;
+            coinsLive = false;
+        }
         holdings = h;
-        updateCoins();
-        updateCandles();
-    }) }
+        var money = m.currencies && m.currencies.length ? m.currencies.map(function(c) { return [c.code, c.name || c.code]; }) : currencyList;
+        var moved = JSON.stringify(money) !== JSON.stringify(currencyList);
+        if (moved) {
+            rates = money.map(function(c) { return blank(c[0] + "/RUB", c[1], "RUB"); });
+            currencyList = money;
+            lastHistoryDay = "";
+        }
+        if (first) {
+            started = true;
+            Cache.load("coins", function(v) {
+                var c = restore(v, coins, coinsLive);
+                if (c)
+                    coins = c;
+            });
+            Cache.load("rates", function(v) {
+                var r = restore(v, rates, ratesLive);
+                if (r)
+                    rates = r;
+            });
+        }
+        if (JSON.stringify(list) !== before) {
+            updateCoins();
+            updateCandles();
+        }
+        if (moved)
+            updateRates();
+    }
 }

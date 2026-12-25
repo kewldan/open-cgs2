@@ -5,6 +5,8 @@ edition = "2021"
 
 [dependencies]
 libc = "0.2"
-qrcode = { version = "0.14", default-features = false }
+qrcode = { version = "0.15", default-features = false }
 serde_json = "1"
+tls = { path = "../tls" }
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 web = { path = "../web" }

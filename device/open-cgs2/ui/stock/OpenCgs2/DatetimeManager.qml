@@ -39,9 +39,12 @@ QtObject {
         function getTimezoneIndex() { return timezoneIndex; }
     }
     property QtObject nightTimer: QtObject {
-        property bool enabled: true
-        property string startMinutesString: "00:00"
-        property string endMinutesString: "08:00"
+        // When the screen is off at night; ScreenManager keeps it in screen.json.
+        property bool enabled: false
+        property int startMinutes: 0
+        property int endMinutes: 480
+        readonly property string startMinutesString: manager.pad(Math.floor(startMinutes / 60)) + ":" + manager.pad(startMinutes % 60)
+        readonly property string endMinutesString: manager.pad(Math.floor(endMinutes / 60)) + ":" + manager.pad(endMinutes % 60)
     }
 
     function setTime(h, m) {}

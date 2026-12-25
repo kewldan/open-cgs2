@@ -4,11 +4,13 @@ import Qt.labs.settings 1.0
 
 // The stock ringtoneManager, played through QtMultimedia. The ringtones are the firmware's own
 // (/qingping/data/resources, eight of them), or the one built into the stock app where the firmware
-// has none. An alarm starts at half its volume and swells to full in 15 seconds.
+// has none. An alarm starts at half its volume and swells to full in `swellSeconds`.
 Item {
     id: manager
     property int overlimitVolume: 60
     property int alarmClockVolume: 100
+    property int snoozeMinutes: 9
+    property int swellSeconds: 15
     property var ringtones: []
     readonly property string builtInKey: "0961bb77"
     property string defaultRingtoneKey: ringtones.some(function(r) { return r.key === builtInKey; })
@@ -27,10 +29,12 @@ Item {
     // `key`'s ringtone; `loop` repeats it until stopPlay(), swelling as an alarm does.
     function playAlarmRintone(key, loop) {
         sound.stop();
-        sound.source = folder + (key || defaultRingtoneKey) + ".wav";
+        // One this firmware does not have would leave an alarm silent.
+        var known = ringtones.some(function(r) { return r.key === key; });
+        sound.source = folder + (known ? key : defaultRingtoneKey) + ".wav";
         sound.loops = loop ? SoundEffect.Infinite : 1;
         swell.stop();
-        if (loop) {
+        if (loop && swellSeconds > 0) {
             sound.volume = alarmClockVolume / 200;
             swell.to = alarmClockVolume / 100;
             swell.start();
@@ -44,16 +48,44 @@ Item {
         playAlarmRintone(defaultRingtoneKey, false);
         sound.volume = overlimitVolume / 100;
     }
+    // Once, for the control panel.
+    function test(kind, key) {
+        playAlarmRintone(key, false);
+        if (kind === "alert")
+            sound.volume = overlimitVolume / 100;
+    }
     function stopPlay() {
         swell.stop();
         sound.stop();
     }
 
-    // The volume page's sliders set these; kept across restarts.
+    // The volume page's sliders set these; kept in sound.json.
+    property Doc prefs: Doc {
+        name: "sound"
+        onReady: {
+            var v = missing ? { alarm: old.alarmClockVolume, alert: old.overlimitVolume } : value;
+            function pick(n, other) { return typeof n === "number" ? n : other; }
+            manager.alarmClockVolume = pick(v.alarm, 100);
+            manager.overlimitVolume = pick(v.alert, 60);
+            manager.snoozeMinutes = pick(v.snooze_minutes, 9);
+            manager.swellSeconds = pick(v.swell_seconds, 15);
+            if (missing)
+                put(v);
+        }
+    }
+    Timer {
+        id: saving
+        interval: 250
+        onTriggered: manager.prefs.put({ alarm: manager.alarmClockVolume, alert: manager.overlimitVolume })
+    }
+    onAlarmClockVolumeChanged: saving.restart()
+    onOverlimitVolumeChanged: saving.restart()
+    // Where they were before sound.json.
     Settings {
+        id: old
         fileName: "/userdata/open-cgs2/ringtones.ini"
-        property alias alarmClockVolume: manager.alarmClockVolume
-        property alias overlimitVolume: manager.overlimitVolume
+        property int alarmClockVolume: 100
+        property int overlimitVolume: 60
     }
 
     SoundEffect {
@@ -63,7 +95,7 @@ Item {
         id: swell
         target: sound
         property: "volume"
-        duration: 15000
+        duration: manager.swellSeconds * 1000
     }
 
     function load(from) {

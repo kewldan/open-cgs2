@@ -2,11 +2,12 @@ import QtQml 2.14
 import Qing.Snow 1.0
 
 // The stock screenManager. panel keeps the backlight (panel/src/screen.rs): the brightness and
-// screen-off settings go to /userdata/open-cgs2/screen.json, which panel reads again when it
-// changes.
+// screen-off settings, the night's (datetimeManager.nightTimer) with them, go to
+// /userdata/open-cgs2/screen.json, which panel reads again when it changes.
 QtObject {
     id: manager
-    property bool isScreenOn: true
+    // As panel has it (Link.qml): what only the eye needs rests while the screen is dark.
+    readonly property bool isScreenOn: link.screenOn
     property bool isAutoBrightness: true
     property int brightnessValue: 500
     property int screenSaver: Screen.FlipClockWithReadingsSaver
@@ -22,11 +23,6 @@ QtObject {
     function previewScreenSaver() {}
     signal openScreenSaver()
     signal closeScreenSaver()
-
-    readonly property string file: "file:///userdata/open-cgs2/screen.json"
-    // screen.json as read, so keys this page does not set are kept.
-    property var prefs: ({})
-    property bool loaded: false
 
     function minutes(interval) {
         switch (interval) {
@@ -49,21 +45,20 @@ QtObject {
         }
     }
 
+    function parse(time, other) {
+        var m = /^(\d+):(\d+)$/.exec(time || "");
+        return m ? Number(m[1]) * 60 + Number(m[2]) : other;
+    }
+
     function save() {
-        if (!loaded)
-            return;
-        var p = Object.assign({}, prefs, {
+        var night = datetimeManager.nightTimer;
+        prefs.put({
             auto: isAutoBrightness,
             level: Math.max(20, Math.min(1000, Math.round(brightnessValue))),
             idle: minutes(screenOffDischargeInterval),
-            idle_charging: minutes(screenOffChargingInterval)
+            idle_charging: minutes(screenOffChargingInterval),
+            night: { on: night.enabled, from: night.startMinutesString, to: night.endMinutesString }
         });
-        if (JSON.stringify(p) === JSON.stringify(prefs))
-            return;
-        prefs = p;
-        var x = new XMLHttpRequest();
-        x.open("PUT", file);
-        x.send(JSON.stringify(p));
     }
 
     // The slider sends a value for every step it moves; panel gets them at most 4 times a second.
@@ -75,25 +70,26 @@ QtObject {
     onBrightnessValueChanged: saving.restart()
     onScreenOffDischargeIntervalChanged: saving.restart()
     onScreenOffChargingIntervalChanged: saving.restart()
-
+    // Not a Connections, which has an `enabled` of its own.
     Component.onCompleted: {
-        var x = new XMLHttpRequest();
-        x.onreadystatechange = function() {
-            if (x.readyState !== XMLHttpRequest.DONE)
-                return;
-            var p = {};
-            try {
-                p = JSON.parse(x.responseText) || {};
-            } catch (e) {}
-            prefs = p;
-            isAutoBrightness = p.auto !== false;
+        var night = datetimeManager.nightTimer;
+        night.enabledChanged.connect(saving.restart);
+        night.startMinutesChanged.connect(saving.restart);
+        night.endMinutesChanged.connect(saving.restart);
+    }
+
+    property Doc prefs: Doc {
+        name: "screen"
+        onReady: {
+            var p = value, n = p.night || {}, night = datetimeManager.nightTimer;
+            manager.isAutoBrightness = p.auto !== false;
             if (typeof p.level === "number")
-                brightnessValue = Math.max(20, Math.min(1000, p.level));
-            screenOffDischargeInterval = interval(p.idle === undefined ? 5 : p.idle);
-            screenOffChargingInterval = interval(p.idle_charging || 0);
-            loaded = true;
-        };
-        x.open("GET", file);
-        x.send();
+                manager.brightnessValue = Math.max(20, Math.min(1000, p.level));
+            manager.screenOffDischargeInterval = manager.interval(p.idle === undefined ? 5 : p.idle);
+            manager.screenOffChargingInterval = manager.interval(p.idle_charging || 0);
+            night.enabled = n.on === true;
+            night.startMinutes = manager.parse(n.from, 0);
+            night.endMinutes = manager.parse(n.to, 480);
+        }
     }
 }

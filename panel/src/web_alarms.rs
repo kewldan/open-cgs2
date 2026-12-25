@@ -1,18 +1,21 @@
 //! The alarms on a phone: a web page on the device's own address, port 80. The screen shows its
 //! link as a QR code (Settings → Phone, from /run/open-cgs2/web.json: `{"url", "qr": ["0110…",
-//! …], "away": {"url", "qr"} or null}`, `away` through the relay of relay.rs). The link ends in a key, made once and kept in /userdata/open-cgs2/web-key; without it
-//! the API answers 401.
+//! …], "away": {"url", "qr", "panel"} or null}`; `away` is the control panel of link/, which has a
+//! password of its own, or else this page through the relay of relay.rs). The link ends in a key, made
+//! once and kept in /userdata/open-cgs2/web-key; without it the API answers 401.
 //!
 //! `GET /api/alarms` gives `{"alarms", "ringtones"}`; `POST /api/alarms` takes `{"op": "save",
 //! "alarm": {…}}`, `{"op": "enable", "id", "on"}` or `{"op": "remove", "id"}` and answers with the
 //! new list. The screen owns the alarms (AlarmManager.qml): a change goes to it as a one-command
 //! list in /run/open-cgs2/alarm-cmd, and it answers in /run/open-cgs2/alarm-ack with the
 //! command's number and its alarms.
+use crate::link::Server;
+use crate::root::{persist, read_json, Root};
 use crate::{log, relay};
 use serde_json::{json, Value};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::net::{IpAddr, TcpListener, UdpSocket};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -22,8 +25,9 @@ use web::{error, same, Answer, Request};
 const PORT: u16 = 80;
 const KEY: &str = "/userdata/open-cgs2/web-key";
 const INFO: &str = "/run/open-cgs2/web.json";
-const CMD: &str = "/run/open-cgs2/alarm-cmd";
-const ACK: &str = "/run/open-cgs2/alarm-ack";
+/// In /run/open-cgs2.
+const CMD: &str = "alarm-cmd";
+const ACK: &str = "alarm-ack";
 const ALARMS: &str = "/userdata/open-cgs2/alarms.json";
 /// The firmware's ringtones, or the one out of the stock app, as RingtoneManager.qml looks.
 const RINGTONES: [&str; 2] = ["/qingping/data/resources/ringtones.json", "/opt/open-cgs2/ui/stock/ringtones/ringtones.json"];
@@ -62,13 +66,9 @@ fn command(v: &Value, ringtones: &Value) -> Option<Value> {
     }
 }
 
-fn read_json(path: &str) -> Option<Value> {
-    serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
-}
-
-fn ringtones() -> Value {
+pub fn ringtones(root: &Root) -> Value {
     let list = |path: &&str| {
-        let v = read_json(path)?;
+        let v = read_json(&root.path(path))?;
         let l: Vec<Value> = v["data"].as_array()?.iter().map(|r| json!({"key": r["key"], "name": r["name_en"]})).collect();
         (!l.is_empty()).then_some(json!(l))
     };
@@ -86,34 +86,26 @@ fn alarms() -> Option<Value> {
     })
 }
 
-fn replace(path: &str, text: &str) -> std::io::Result<()> {
-    let tmp = format!("{path}.tmp");
-    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
-    f.write_all(text.as_bytes())?;
-    f.sync_all()?;
-    std::fs::rename(tmp, path)
-}
-
 /// Has the screen carry `cmd` out; the alarms after it, or None when the screen does not answer.
-fn apply(mut cmd: Value) -> Option<Value> {
+pub fn apply(root: &Root, mut cmd: Value) -> Option<Value> {
     static TURN: Mutex<u64> = Mutex::new(0);
     let mut last = TURN.lock().unwrap_or_else(|e| e.into_inner());
     // Rises across restarts of panel too: the screen skips numbers it has had.
     let n = (SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis()) as u64).max(*last + 1);
     *last = n;
     cmd["n"] = json!(n);
-    replace(CMD, &json!([cmd]).to_string()).ok()?;
+    persist(&root.run(CMD), json!([cmd]).to_string().as_bytes(), 0o600).ok()?;
     let deadline = Instant::now() + ACK_TIMEOUT;
     let answer = loop {
         thread::sleep(Duration::from_millis(100));
-        if let Some(a) = read_json(ACK).filter(|a| a["n"] == n) {
+        if let Some(a) = read_json(&root.run(ACK)).filter(|a| a["n"] == n) {
             break Some(a["alarms"].clone());
         }
         if Instant::now() >= deadline {
             break None;
         }
     };
-    let _ = replace(CMD, "[]");
+    let _ = persist(&root.run(CMD), b"[]", 0o600);
     answer
 }
 
@@ -127,11 +119,12 @@ pub fn answer(r: &Request, key: &str) -> Answer {
     if !same(&r.key, key) {
         return error(401, "key");
     }
-    let tones = ringtones();
+    let root = Root::new("/");
+    let tones = ringtones(&root);
     let list = match r.method.as_str() {
         "GET" => alarms(),
         "POST" => match serde_json::from_slice(&r.body).ok().and_then(|v| command(&v, &tones)) {
-            Some(c) => apply(c),
+            Some(c) => apply(&root, c),
             None => return error(400, "bad command"),
         },
         _ => return error(405, "method"),
@@ -152,7 +145,7 @@ fn load_key() -> std::io::Result<String> {
     let mut b = [0u8; 16];
     std::fs::File::open("/dev/urandom")?.read_exact(&mut b)?;
     let key: String = b.iter().map(|b| format!("{b:02x}")).collect();
-    replace(KEY, &key)?;
+    persist(KEY, key.as_bytes(), 0o600)?;
     Ok(key)
 }
 
@@ -174,12 +167,17 @@ fn qr(url: &str) -> Vec<String> {
 fn announce(key: &str) {
     let mut shown = None;
     loop {
-        let now = (address(), relay::Relay::load().map(|r| r.url));
+        let panel = Server::load(&Root::new("/")).map(|s| format!("{}/", s.url));
+        let now = (address(), panel.is_some(), panel.or_else(|| relay::Relay::load().map(|r| r.url)));
         if shown.as_ref() != Some(&now) {
             let link = |url: String| json!({"qr": qr(&format!("{url}#{key}")), "url": url});
             let mut v = now.0.map_or(json!({"url": "", "qr": []}), |ip| link(format!("http://{ip}/")));
-            v["away"] = now.1.clone().map_or(Value::Null, link);
-            match replace(INFO, &v.to_string()) {
+            v["away"] = match now.2.clone() {
+                // The panel asks for its password: the alarms' key stays here.
+                Some(url) if now.1 => json!({"qr": qr(&url), "url": url, "panel": true}),
+                url => url.map_or(Value::Null, link),
+            };
+            match persist(INFO, v.to_string().as_bytes(), 0o600) {
                 Ok(()) => shown = Some(now),
                 Err(e) => log(format!("{INFO}: {e}")),
             }
@@ -189,7 +187,8 @@ fn announce(key: &str) {
 }
 
 pub fn run() {
-    let _ = replace(CMD, "[]");
+    let root = Root::new("/");
+    let _ = persist(&root.run(CMD), b"[]", 0o600);
     let key: Arc<str> = match load_key() {
         Ok(k) => k.into(),
         Err(e) => return log(format!("web: {KEY}: {e}")),

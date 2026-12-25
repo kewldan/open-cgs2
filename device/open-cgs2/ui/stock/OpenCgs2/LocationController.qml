@@ -73,13 +73,15 @@ QtObject {
         x.onreadystatechange = function() {
             if (x.readyState !== XMLHttpRequest.DONE)
                 return;
-            var v = null;
-            if (x.status === 200 || (x.status === 0 && x.responseText !== "")) {
-                try {
-                    v = JSON.parse(x.responseText);
-                } catch (e) {}
-            }
-            done(v);
+            uiPrefs.whenStill(function() {
+                var v = null;
+                if (x.status === 200 || (x.status === 0 && x.responseText !== "")) {
+                    try {
+                        v = JSON.parse(x.responseText);
+                    } catch (e) {}
+                }
+                done(v);
+            });
         };
         x.open("GET", url);
         x.send();
@@ -192,7 +194,7 @@ QtObject {
             var ok = merge(got.meteo, got.wttr, got.air);
             if (ok) {
                 fresh = true;
-                Cache.save("weather", got, 0);
+                Cache.save("weather", Object.assign({ place: place() }, got), 0);
             }
             var w = waiting;
             waiting = [];
@@ -332,19 +334,34 @@ QtObject {
     }
 
     Component.onCompleted: {
-        Cache.load("weather", function(v) {
-            if (!location.fresh && v)
-                merge(v.meteo, v.wttr, v.air);
-        });
         loadLocation();
     }
 
+    function place() { return latitude + "," + longitude; }
+    property bool placed: false
+
     function loadLocation() { get("file:///userdata/open-cgs2/location.json", function(v) {
-        if (!v || v.latitude === undefined)
-            return;
-        cityName = v.city || cityName;
-        latitude = v.latitude;
-        longitude = v.longitude;
-        refresh(null);
+        var before = place();
+        if (v && v.latitude !== undefined) {
+            cityName = v.city || cityName;
+            latitude = v.latitude;
+            longitude = v.longitude;
+        }
+        if (!placed) {
+            placed = true;
+            // The last forecast, if it was for here, until a fresh one comes.
+            Cache.load("weather", function(c) {
+                if (!location.fresh && c && (!c.place || c.place === place()))
+                    merge(c.meteo, c.wttr, c.air);
+            });
+        }
+        if (place() !== before) {
+            // The round under way asks about the last place.
+            rounds++;
+            busy = false;
+            fresh = false;
+            weatherData.isValid = false;
+            refresh(null);
+        }
     }) }
 }

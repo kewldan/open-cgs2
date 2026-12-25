@@ -22,7 +22,9 @@ Item {
     // /run/open-cgs2/update.json: {state, version, from, at}.
     property var update: null
     property double now: Date.now()
-    readonly property int co2Limit: 1000
+    readonly property int co2Limit: ventilation.limit
+    // Which kinds may show (ui.json).
+    readonly property var kinds: uiPrefs.island
     readonly property bool updateBusy: update !== null && ["downloading", "installing", "restarting"].indexOf(update.state) >= 0
     readonly property int progress: updateBusy && update.progress ? update.progress : 0
 
@@ -33,7 +35,7 @@ Item {
         (update.state === "done" && now / 1000 - update.at < 600 && seen.updateAt !== update.at) ||
         (update.state === "failed" && now / 1000 - update.at < 600 && seen.updateAt !== update.at))
     // What is shown: "update", "alarm", "music", "co2" or "".
-    readonly property string kind: updateShown ? "update" : snoozed ? "alarm" : spotify.playing ? "music" : co2 >= co2Limit ? "co2" : ""
+    readonly property string kind: updateShown && kinds.update ? "update" : snoozed && kinds.alarm ? "alarm" : spotify.playing && kinds.music ? "music" : co2 >= co2Limit && kinds.co2 ? "co2" : ""
     readonly property bool shown: kind !== "" && windowDepth === 1 && mainDepth === 1 && screenManager.isScreenOn
     // The Spotify page shows the same music, so there the island grows for it only on a tap.
     readonly property bool onMusicPage: kind === "music" && spotify.pageVisible
@@ -89,6 +91,16 @@ Item {
         repeat: true
         running: island.shown && (island.kind === "alarm" || island.kind === "music" && island.expanded)
         onTriggered: island.now = Date.now()
+    }
+    // What moves with the music, the bars and the turning cover, moves on one beat 15 times a second:
+    // each step draws the whole window again, and at 60 a second it would do so for as long as
+    // anything plays. It rests during a swipe.
+    property int beat: 0
+    Timer {
+        interval: 66
+        repeat: true
+        running: island.shown && island.kind === "music" && !uiPrefs.swiping
+        onTriggered: island.beat++
     }
     Timer {
         interval: island.update && ["downloading", "installing", "restarting"].indexOf(island.update.state) >= 0 ? 2000 : 15000
@@ -182,14 +194,15 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     size: 32
                     radius: 16
-                    spin: spotify.playing && island.shown
+                    // A turn in 12 seconds.
+                    angle: island.beat * 1.98 % 360
                     source: spotify.track ? spotify.track.cover : ""
                 }
                 Equalizer {
                     anchors.right: parent.right
                     anchors.rightMargin: 18
                     anchors.verticalCenter: parent.verticalCenter
-                    playing: spotify.playing && island.shown
+                    beat: spotify.playing && island.shown ? island.beat : -1
                 }
             }
             Face {
@@ -224,7 +237,7 @@ Item {
                 Equalizer {
                     x: 510
                     y: 30
-                    playing: spotify.playing && island.shown
+                    beat: spotify.playing && island.shown ? island.beat : -1
                 }
                 // Progress, from the island's own clock.
                 Item {
@@ -245,7 +258,7 @@ Item {
                         height: 6
                         radius: 3
                         color: "#1ed760"
-                        Behavior on width { NumberAnimation { duration: 1000 } }
+                        Behavior on width { enabled: island.expanded; NumberAnimation { duration: 1000 } }
                     }
                     QText {
                         y: 12
@@ -417,7 +430,7 @@ Item {
                     x: 20
                     anchors.verticalCenter: parent.verticalCenter
                     color: island.accent
-                    live: island.shown
+                    live: island.shown && island.kind === "co2"
                 }
                 QText {
                     anchors.right: parent.right
@@ -436,7 +449,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     color: island.accent
                     size: 22
-                    live: island.shown
+                    live: island.shown && island.kind === "co2"
                 }
                 Column {
                     x: 80

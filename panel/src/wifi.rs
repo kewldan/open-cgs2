@@ -7,7 +7,7 @@
 //! […], "busy": ssid being joined, "event": {"kind", "ssid", "n"}}`. `event.kind` is
 //! "password", "timeout", "failed", "forgot" or "forget-failed", and `n` counts events so a repeat
 //! is seen. The command file is removed once read: a password goes no further than wpa_cli.
-use crate::log;
+use crate::{link, log, screen};
 use serde_json::{json, Value};
 use std::process::Command;
 use std::thread;
@@ -16,6 +16,11 @@ use std::time::{Duration, Instant};
 const CMD: &str = "/run/open-cgs2/wifi-cmd";
 const OUT: &str = "/run/open-cgs2/wifi.json";
 const IFACE: &str = "wlan0";
+/// Between two looks at the connection, each a few programs run: while someone may see it, and not.
+const LOOK: Duration = Duration::from_secs(10);
+const REST: Duration = Duration::from_secs(60);
+/// How long after a command the networks around are read with each look, and how often otherwise.
+const LIST_FOR: Duration = Duration::from_secs(120);
 const JOIN_TIMEOUT: Duration = Duration::from_secs(25);
 
 fn cli(args: &[&str]) -> String {
@@ -102,6 +107,8 @@ struct Wifi {
     event: Value,
     events: u64,
     scan: String,
+    saved: Vec<String>,
+    written: String,
 }
 
 impl Wifi {
@@ -110,11 +117,11 @@ impl Wifi {
         self.event = json!({"kind": kind, "ssid": ssid, "n": self.events});
     }
 
-    fn write(&self) {
+    fn write(&mut self) {
         let st = status();
         let state = get(&st, "wpa_state").unwrap_or("INTERFACE_DISABLED").to_string();
         let ssid = get(&st, "ssid").unwrap_or("").to_string();
-        let saved: Vec<String> = saved().into_iter().map(|(_, s)| s).collect();
+        let saved = &self.saved;
         let networks: Vec<Value> = parse_scan(&self.scan)
             .into_iter()
             .map(|(s, rssi, secure)| json!({"ssid": s, "rssi": rssi, "secure": secure, "saved": saved.contains(&s)}))
@@ -132,10 +139,20 @@ impl Wifi {
             "busy": self.busy,
             "event": self.event,
         });
-        let tmp = format!("{OUT}.tmp");
-        if std::fs::write(&tmp, v.to_string()).is_ok() {
-            let _ = std::fs::rename(&tmp, OUT);
+        let text = v.to_string();
+        if text == self.written {
+            return;
         }
+        let tmp = format!("{OUT}.tmp");
+        if std::fs::write(&tmp, &text).and_then(|_| std::fs::rename(&tmp, OUT)).is_ok() {
+            self.written = text;
+        }
+    }
+
+    /// The networks around and those saved.
+    fn list(&mut self) {
+        self.scan = cli(&["scan_results"]);
+        self.saved = saved().into_iter().map(|(_, s)| s).collect();
     }
 
     fn rescan(&mut self) {
@@ -255,21 +272,26 @@ impl Wifi {
 
 pub fn run() {
     thread::spawn(|| {
-        let mut wifi = Wifi { enabled: true, busy: None, event: Value::Null, events: 0, scan: String::new() };
-        wifi.scan = cli(&["scan_results"]);
-        let mut last = Instant::now() - Duration::from_secs(3600);
+        let mut wifi = Wifi { enabled: true, busy: None, event: Value::Null, events: 0, scan: String::new(), saved: Vec::new(), written: String::new() };
+        // When the connection and the networks were last looked at, and the last command.
+        let (mut last, mut listed, mut asked): (Option<Instant>, Option<Instant>, Option<Instant>) = (None, None, None);
+        let past = |t: Option<Instant>, d: Duration| t.is_none_or(|t| t.elapsed() >= d);
         loop {
             if let Ok(text) = std::fs::read_to_string(CMD) {
                 let _ = std::fs::remove_file(CMD);
                 if let Ok(cmd) = serde_json::from_str::<Value>(&text) {
                     wifi.run(&cmd);
                 }
+                wifi.list();
                 wifi.write();
-                last = Instant::now();
-            } else if last.elapsed() >= Duration::from_secs(10) {
-                wifi.scan = cli(&["scan_results"]);
+                (last, listed, asked) = (Some(Instant::now()), Some(Instant::now()), Some(Instant::now()));
+            } else if past(last, if screen::seen() || link::watched() { LOOK } else { REST }) {
+                if past(listed, REST) || !past(asked, LIST_FOR) {
+                    wifi.list();
+                    listed = Some(Instant::now());
+                }
                 wifi.write();
-                last = Instant::now();
+                last = Some(Instant::now());
             }
             thread::sleep(Duration::from_millis(500));
         }

@@ -1,11 +1,11 @@
 import QtQuick 2.14
 import QtGraphicalEffects 1.12
 
-// The cover, rounded; spins slowly in the compact pill while it plays.
+// The cover, rounded and turned to `angle`: the compact pill turns it slowly while it plays.
 Item {
     property int size: 32
     property int radius: 16
-    property bool spin: false
+    property real angle: 0
     property string source: ""
     width: size
     height: size
@@ -29,13 +29,7 @@ Item {
         maskSource: mask
         opacity: art.status === Image.Ready ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 300 } }
-        RotationAnimator on rotation {
-            from: 0
-            to: 360
-            duration: 12000
-            loops: Animation.Infinite
-            running: spin
-        }
+        rotation: parent.angle
     }
     Rectangle {
         anchors.fill: parent

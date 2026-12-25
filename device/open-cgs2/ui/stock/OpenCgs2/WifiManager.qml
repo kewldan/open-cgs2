@@ -128,6 +128,6 @@ Item {
         running: screenManager.isScreenOn
         repeat: true
         triggeredOnStart: true
-        onTriggered: manager.read()
+        onTriggered: if (!uiPrefs.swiping) manager.read()
     }
 }

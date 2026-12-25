@@ -1,6 +1,5 @@
 import QtQuick 2.14
 import QtQml.Models 2.14
-import Qt.labs.settings 1.0
 import Qing.Controls 1.0
 import "OpenCgs2"
 
@@ -12,9 +11,50 @@ StockMain {
     property bool isDesktop: false
     property bool isHydra: false
 
-    property StockGlobal global: StockGlobal {}
+    // The settings the control panel shares (panel/src/link): each is read again once it says so.
+    property Link link: Link {
+        onChanged: {
+            switch (name) {
+            case "screen": screenManager.prefs.load(); break;
+            case "sound": ringtoneManager.prefs.load(); break;
+            case "ventilation": ventilation.prefs.load(); break;
+            case "ui": uiPrefs.doc.load(); break;
+            case "market":
+            case "portfolio": market.load(); break;
+            case "location": locationController.loadLocation(); break;
+            case "spotify": spotify.load(); break;
+            case "system": systemPrefs.load(); break;
+            }
+        }
+        onCommand: {
+            switch (cmd.op) {
+            case "test_sound":
+                // Not over an alarm, which `stop_sound` does not stop either.
+                if (alarmManager.ringing === 0)
+                    ringtoneManager.test(cmd.kind, cmd.ringtone);
+                break;
+            case "stop_sound":
+                if (alarmManager.ringing === 0)
+                    ringtoneManager.stopPlay();
+                break;
+            case "fireworks": fireworks.play(cmd.on); break;
+            case "message": message.show(cmd.text, cmd.seconds); break;
+            }
+        }
+    }
+    property UiPrefs uiPrefs: UiPrefs {
+        onClock24Changed: global.is24HModel = clock24
+        onBatteryPercentageChanged: batteryManager.isShowBatteryPrecentage = batteryPercentage
+    }
+    property Doc systemPrefs: Doc {
+        name: "system"
+        onReady: root.loadPerf()
+    }
+    property StockGlobal global: StockGlobal {
+        onIs24HModelChanged: uiPrefs.clock24 = is24HModel
+    }
     property AirDataController airdataController: AirDataController {}
-    property DatetimeManager datetimeManager: DatetimeManager {}
+    property DatetimeManager datetimeManager: DatetimeManager { clock24: global.is24HModel }
     property LocationController locationController: LocationController {}
     property ScreenManager screenManager: ScreenManager {}
     property Stubs stubs: Stubs {}
@@ -25,16 +65,12 @@ StockMain {
     property QtObject overLimitManager: stubs.overLimitManager
     // The battery, from sensord's readings; whether the status bar shows its number is kept.
     property QtObject batteryManager: QtObject {
-        id: battery
         property bool isShowBatteryPrecentage: true
+        onIsShowBatteryPrecentageChanged: uiPrefs.batteryPercentage = isShowBatteryPrecentage
         readonly property bool isCharging: root.airdataController.charging
         readonly property int capacity: Math.max(0, root.airdataController.battery)
         property int voltage: 0
         property int current: 0
-    }
-    Settings {
-        fileName: "/userdata/open-cgs2/screen-prefs.ini"
-        property alias batteryPercentage: battery.isShowBatteryPrecentage
     }
     property QtObject buttonManager: stubs.buttonManager
     property QtObject qmlUtils: stubs.qmlUtils
@@ -49,15 +85,34 @@ StockMain {
         z: 950
     }
 
-    Ventilation {
+    property Ventilation ventilation: Ventilation {
         sensor: root.airdataController.airCO2
         ringtones: root.ringtoneManager
     }
 
     Fireworks {
+        id: fireworks
         parent: root.overlay
         anchors.fill: parent
         z: 900
+        newYear: systemPrefs.value.new_year !== false
+    }
+
+    // Black on the black of the screen's corner: see `pace` in UiPrefs.qml.
+    Rectangle {
+        parent: root.overlay
+        x: uiPrefs.pace
+        width: 1
+        height: 1
+        color: "#000000"
+        visible: uiPrefs.swiping
+    }
+
+    Message {
+        id: message
+        parent: root.overlay
+        anchors.fill: parent
+        z: 970
     }
 
     // The characters the pages show, drawn once above the screen in each font and weight they use
@@ -99,7 +154,7 @@ StockMain {
     }
 
     // Our frame-rate overlay (ui/qml/kit) over the stock screen while /userdata/open-cgs2/perf has
-    // anything in it.
+    // anything in it; the control panel writes it before system.json.
     Loader {
         id: perf
         parent: root.overlay
@@ -110,11 +165,11 @@ StockMain {
         source: "../qml/kit/PerfOverlay.qml"
         onLoaded: item.shown = true
     }
-    Component.onCompleted: {
+    function loadPerf() {
         var x = new XMLHttpRequest();
         x.onreadystatechange = function() {
-            if (x.readyState === XMLHttpRequest.DONE && x.responseText.trim() !== "")
-                perf.active = true;
+            if (x.readyState === XMLHttpRequest.DONE)
+                perf.active = x.responseText.trim() !== "";
         };
         x.open("GET", "file:///userdata/open-cgs2/perf");
         x.send();

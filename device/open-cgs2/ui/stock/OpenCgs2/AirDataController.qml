@@ -206,11 +206,14 @@ QtObject {
     }
 
     property Timer poll: Timer {
-        interval: 2000
+        // In the dark only the CO2 alert reads them.
+        interval: screenManager.isScreenOn ? 2000 : 10000
         running: true
         repeat: true
         triggeredOnStart: true
         onTriggered: {
+            if (uiPrefs.swiping)
+                return;
             var x = new XMLHttpRequest();
             x.onreadystatechange = function() {
                 if (x.readyState !== XMLHttpRequest.DONE)

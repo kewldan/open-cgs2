@@ -4,7 +4,7 @@
 //! `"NAME": {"url": "…", "headers": {"Authorization": "Bearer …"}, "every": SECONDS}`, read again
 //! each round so edits apply without a restart; curl does the fetching. A failed fetch leaves the
 //! last good answer in place.
-use crate::log;
+use crate::{log, screen};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::process::Command;
@@ -15,6 +15,7 @@ const LIST: &str = "/userdata/open-cgs2/fetch.json";
 const OUT: &str = "/run/open-cgs2/fetch";
 const DEFAULT_EVERY: u64 = 300;
 const MIN_EVERY: u64 = 15;
+const DARK_EVERY: Duration = Duration::from_secs(900);
 
 /// One request from the list.
 #[derive(Debug, PartialEq)]
@@ -72,7 +73,9 @@ pub fn run() {
         loop {
             let list = std::fs::read_to_string(LIST).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
             for r in parse(&list) {
-                if last.get(&r.name).is_some_and(|t| t.elapsed() < r.every) {
+                // With the screen dark nobody reads them.
+                let every = if screen::seen() { r.every } else { r.every.max(DARK_EVERY) };
+                if last.get(&r.name).is_some_and(|t| t.elapsed() < every) {
                     continue;
                 }
                 last.insert(r.name.clone(), Instant::now());
