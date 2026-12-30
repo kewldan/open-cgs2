@@ -214,7 +214,7 @@ pub fn update(d: &mut Device, bundle: &Bundle) -> Result<(), String> {
 
 pub fn restart(d: &mut Device) -> Result<(), String> {
     if d.test("[ \"$(cat /run/open-cgs2-mode 2>/dev/null)\" = open-cgs2 ]") {
-        d.sh("sh /opt/open-cgs2/start.sh supervisor; killall panel sensord qmlscene 2>/dev/null; true")?;
+        d.sh("sh /opt/open-cgs2/start.sh supervisor; killall panel sensord qmlscene voice 2>/dev/null; true")?;
         println!("Restarted.");
     }
     Ok(())

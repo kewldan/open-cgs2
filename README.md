@@ -56,6 +56,14 @@ An island at the top of the main pages shows what is going on: an update, a snoo
 Spotify plays, CO2 past 1000 ppm. It grows into a card for a few seconds when something new
 happens and on a tap.
 
+**Voice commands**, in Russian: tap the page dots at the top, or hold the island, and speak after
+"Слушаю…". It switches the plug, sets, cancels and turns off alarms, controls Spotify and the
+brightness, opens pages and answers about the readings, the weather and the time
+([the commands](docs/configuration.md#voice)). `voice` recognizes them on the device in a second or
+so with [TinyASR](https://github.com/dkaraush/tinyasr) and reads the microphone only from the tap to
+the end of the phrase. It needs its model, 40 MB, which releases go without:
+`scripts/voice-model.sh` before `scripts/bundle.sh`.
+
 The summary page leads: the clock, the weather and CO2, temperature and humidity. The weather is
 Saint Petersburg's unless `/userdata/open-cgs2/location.json` says otherwise
 (`{"city": "…", "latitude": …, "longitude": …}`), merged from four Open-Meteo models (ECMWF, ICON,

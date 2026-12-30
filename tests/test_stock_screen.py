@@ -279,6 +279,115 @@ class StockScreenTests(unittest.TestCase):
         self.assertEqual(self.read("alarms"), ack["alarms"])
         self.assertEqual(self.warnings, [])
 
+    def hear(self, command, text="Что-то.", then=("answer",)):
+        """Speaks to the island as voice would answer it."""
+        d = self.run_dir / "voice"
+        d.mkdir(exist_ok=True)
+        self.js("voice.start()")
+        self.wait(lambda: (d / "cmd").exists() and json.loads((d / "cmd").read_text() or "{}").get("n") == self.js("voice.n"))
+        n = json.loads((d / "cmd").read_text())["n"]
+
+        def state(**v):
+            (d / "state.tmp").write_text(json.dumps({"n": n, **v}))
+            (d / "state.tmp").rename(d / "state")
+        state(state="listening")
+        self.until("voice.phase === 'listening'")
+        state(state="heard", text=text, command=command)
+        self.wait(lambda: self.js("voice.phase") in then)
+
+    def said(self):
+        out = self.js("voice.good"), self.js("voice.title"), self.js("voice.detail")
+        self.js("voice.rest()")
+        return out
+
+    def test_voice_commands(self):
+        self.write("screen", {"auto": True, "level": 900})
+        self.run_dir.joinpath("sensors").write_text(json.dumps({"temperature": 21.5, "humidity": 40, "co2": 900, "tvoc": 50, "pm25": None, "pm10": None, "noise": 30}))
+        self.start()
+        self.until("alarmManager.loaded && airdataController.live && island.allowed")
+
+        QTest.qWait(500)  # the window comes up
+
+        # A tap on the page dots listens, one on the island stops.
+        QTest.mouseClick(self.root, Qt.LeftButton, Qt.NoModifier, QPoint(360, 40))
+        self.until("voice.phase === 'opening' && island.kind === 'voice' && island.shown")
+        QTest.qWait(300)
+        QTest.mouseClick(self.root, Qt.LeftButton, Qt.NoModifier, QPoint(360, 60))
+        self.until("!voice.active")
+
+        self.hear({"op": "ask", "what": "temperature"}, "Какая температура?")
+        self.assertEqual(self.said(), (True, "Дома 21,5°", "«Какая температура»"))
+        self.hear({"op": "ask", "what": "pm25"})
+        self.assertIs(self.said()[0], False)
+        self.hear({"op": "ask", "what": "air"})
+        self.assertEqual(self.said()[1:], ("Воздух терпимый", "CO2 900 ppm"))
+        # Over an island that shows something else: a tap is for that, a long press listens.
+        self.js("alarmManager.delayedAlarms = [{ alarmId: 99, at: Date.now() + 600000, triggeredTimes: 0, downcount: '' }]")
+        self.until("island.kind === 'alarm' && island.shown")
+        QTest.mousePress(self.root, Qt.LeftButton, Qt.NoModifier, QPoint(360, 40))
+        self.until("voice.active && island.kind === 'voice'")
+        QTest.mouseRelease(self.root, Qt.LeftButton, Qt.NoModifier, QPoint(360, 40))
+        QTest.qWait(100)
+        self.assertIs(self.js("voice.active"), True)
+        self.js("voice.stop()")
+        self.assertEqual(self.js("island.kind"), "alarm")
+        self.js("alarmManager.delayedAlarms = []")
+        self.hear(None, "Расскажи анекдот.")
+        self.assertEqual(self.said(), (False, "Не понял", "«Расскажи анекдот»"))
+
+        # Alarms: a new one, the same again, and the next one off.
+        for _ in range(2):
+            self.hear({"op": "alarm_set", "hour": 7, "minute": 30, "days": [1, 2, 3, 4, 5]})
+            self.assertEqual(self.said()[1], "Будильник на 07:30, по будням")
+        QTest.qWait(100)
+        self.assertEqual([(a["hour"], a["minute"], a["repeatDays"], a["onoff"], a["delay"]) for a in self.read("alarms")], [(7, 30, [1, 2, 3, 4, 5], True, True)])
+        self.hear({"op": "alarm_in", "minutes": 20})
+        self.assertTrue(self.said()[0])
+        self.hear({"op": "alarm_off"})
+        self.assertIn("Выключен будильник", self.said()[1])
+        QTest.qWait(100)
+        alarms = {tuple(a["repeatDays"]): a["onoff"] for a in self.read("alarms")}
+        self.assertEqual(alarms, {(1, 2, 3, 4, 5): True, (): False})
+        self.hear({"op": "alarm_snooze"})
+        self.assertIs(self.said()[0], False)
+
+        # Brighter than the light there is, not than the level kept for later.
+        (self.run_dir / "light").write_text("20")
+        self.js(f"voice.backlight = 'file://{self.run_dir}/light'")
+        self.hear({"op": "brightness", "step": 1})
+        self.assertEqual(self.said()[1], "Яркость 12%")
+        self.assertEqual((self.js("screenManager.brightnessValue"), self.js("screenManager.isAutoBrightness")), (120, False))
+        self.hear({"op": "brightness", "auto": True})
+        self.assertIs(self.js("screenManager.isAutoBrightness"), True)
+        self.said()
+
+        # The plug: only what it confirms is done.
+        plug = self.run_dir / "plug.json"
+        self.hear({"op": "plug", "on": True})
+        self.assertEqual(self.said()[:2], (False, "Розетка не подключена"))
+        plug.write_text(json.dumps({"paired": True, "online": True, "on": False}))
+        self.hear({"op": "plug", "on": True}, then=("thinking",))
+        self.wait(lambda: (self.run_dir / "plug-cmd").exists() and (self.run_dir / "plug-cmd").read_text() == "on")
+        QTest.qWait(400)
+        self.assertEqual(self.js("voice.phase"), "thinking")
+        plug.write_text(json.dumps({"paired": True, "online": True, "on": True}))
+        self.until("voice.phase === 'answer'")
+        self.assertEqual(self.said()[:2], (True, "Розетка включена"))
+
+        names = self.pages()
+        self.hear({"op": "open", "page": "plug"})
+        self.wait(lambda: names[self.view.property("currentIndex")] == "plugView")
+        self.said()
+        self.hear({"op": "music", "what": "next"})
+        self.assertEqual(self.said()[:2], (False, "Spotify не подключён"))
+
+        # Nobody answers.
+        shutil.rmtree(self.run_dir / "voice")
+        self.js("voice.start()")
+        self.until("voice.phase === 'answer' && !voice.good")
+        self.assertEqual(self.said()[1], "Голос не отвечает")
+        self.assertEqual(self.warnings, [])
+
     def wait(self, ready, seconds=8):
         end = time.monotonic() + seconds
         while not ready():

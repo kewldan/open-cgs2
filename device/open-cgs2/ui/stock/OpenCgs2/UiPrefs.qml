@@ -60,9 +60,21 @@ QtObject {
         return -1;
     }
 
+    property var mainModel: null
+    property var mainView: null
+    // Turns to a main page by its name in the model; false when it is not among them.
+    function show(name) {
+        var i = mainModel ? indexOf(mainModel, name) : -1;
+        if (i >= 0)
+            mainView.currentIndex = i;
+        return i >= 0;
+    }
+
     // Brings the main pages' model (the stock MainPage.qml, patched by stockui) to `pages`, after
     // the stock pages and before the settings, and leaves the page on show where it is.
     function arrange(model, view) {
+        mainModel = model;
+        mainView = view;
         var shown = view.currentIndex >= 0 && view.currentIndex < model.count ? model.get(view.currentIndex).name : "";
         var names = pages.map(function(id) { return id + "View"; });
         Object.keys(sources).forEach(function(id) {

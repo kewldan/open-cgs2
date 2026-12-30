@@ -91,8 +91,8 @@ nice -n 19 tar -xf $WORK/device.tar -C $WORK/x || fail "unpacking failed"
 [ -f $WORK/x/open-cgs2/supervisor.sh ] && [ -x $WORK/x/open-cgs2/sensord ] || fail "the release has no open-cgs2"
 mv $WORK/x/open-cgs2 $NEW
 status installing "$latest" "$current" 88
-# What the release does not carry stays: the Bluetooth modules built for this kernel, Qt plugins,
-# ntpd.
+# What the release does not carry stays: the Bluetooth modules built for this kernel, the
+# voice's model, Qt plugins, ntpd.
 for f in $OPT/*; do
   [ -e "$NEW/${f##*/}" ] || cp -a "$f" $NEW/
 done
@@ -107,7 +107,7 @@ if [ ! -f $NEW/ui/stock/StockMain.qml ]; then
     fail "stockui failed"
 fi
 status installing "$latest" "$current" 96
-chmod 755 $NEW/sensord $NEW/panel $NEW/plug $NEW/stockui 2>/dev/null
+chmod 755 $NEW/sensord $NEW/panel $NEW/plug $NEW/stockui $NEW/voice 2>/dev/null
 sync
 
 status restarting "$latest" "$current" 100
@@ -121,7 +121,7 @@ echo 1 > $STATE/bootcount
 sync
 restart() {
   sh $OPT/start.sh supervisor
-  killall panel sensord qmlscene 2>/dev/null
+  killall panel sensord qmlscene voice 2>/dev/null
 }
 restart
 log "installed $latest, waiting for a healthy system"

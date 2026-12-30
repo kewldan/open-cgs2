@@ -79,6 +79,8 @@ StockMain {
     property Market market: Market {}
     // What Spotify plays, for its page and the island.
     property Spotify spotify: Spotify {}
+    // What is said to the island, and what comes of it.
+    property Voice voice: Voice {}
     // The island at the top of the main pages; the stock stacks tell it their depth (stockui).
     property Island island: Island {
         parent: root.overlay

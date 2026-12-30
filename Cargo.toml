@@ -1,5 +1,5 @@
 [workspace]
-members = ["installer", "panel", "plug", "relay", "sensord", "server", "stockui", "tls", "web"]
+members = ["installer", "panel", "plug", "relay", "sensord", "server", "stockui", "tls", "voice", "voice/tinyasr", "web"]
 exclude = ["adbd-auth"]
 resolver = "2"
 
@@ -9,3 +9,11 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# The model's arithmetic: with "s" it takes far longer.
+[profile.release.package.tinyasr]
+opt-level = 3
+# As it ships: an index in its i8mm kernel wraps below zero and back, which only the check minds.
+[profile.dev.package.tinyasr]
+opt-level = 3
+overflow-checks = false

@@ -57,6 +57,23 @@ screen's Settings → Screen pages write and `panel` reads again when it changes
 | `idle_charging` | `0` | The same on the charger. |
 | `night` | `{"on": false, "from": "00:00", "to": "08:00"}` | When the screen goes off by itself. |
 
+## Voice
+
+Nothing to set. A tap on the page dots, or a long press on the island, and then for example:
+
+| | |
+|---|---|
+| Plug | «включи розетку», «выключи розетку» |
+| Alarms | «поставь будильник на семь тридцать», «разбуди в полвосьмого», «разбуди через 20 минут», «поставь будильник по будням на восемь», «выключи будильник» (the one that would ring next) |
+| Spotify | «следующий трек», «предыдущий трек», «пауза», «продолжи музыку» |
+| Brightness | «ярче», «темнее», «яркость 50 процентов», «включи автояркость» |
+| Questions | «какая температура», «какая влажность», «какой CO2», «как воздух», «какая погода», «который час» |
+| Pages | «открой погоду», «открой розетку», «открой Spotify», «открой крипту», «открой курсы», «открой настройки» |
+
+The plug and the alarms go only by their own words, never by a guess. Delete
+`/opt/open-cgs2/voice-model` to turn voice off; its log is `/userdata/open-cgs2/voice.log`, without
+what was said.
+
 ## The control panel
 
 [The control panel](panel.md) sets everything here, and the files of the pages, from a browser. The

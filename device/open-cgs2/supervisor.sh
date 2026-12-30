@@ -1,5 +1,5 @@
 #!/bin/sh
-# Keeps sensord, the screen (panel and qmlscene), the plug's controller, wpa_supplicant, dhcpcd and, on firmware without
+# Keeps sensord, the screen (panel and qmlscene), the plug's controller, voice, wpa_supplicant, dhcpcd and, on firmware without
 # one, ntpd running, restarts Wi-Fi while the router stays silent for NET_TIMEOUT seconds and marks
 # the boot healthy (bootcount=0) once sensord, and the screen when there is a config for it, have
 # stayed up for HEALTHY_AFTER seconds.
@@ -71,7 +71,7 @@ ntp_conf() {
 }
 
 # Files in /userdata can lose their executable bit across a reboot on some firmware.
-chmod 755 $OPT/sensord $OPT/panel $OPT/plug 2>/dev/null
+chmod 755 $OPT/sensord $OPT/panel $OPT/plug $OPT/voice 2>/dev/null
 
 # Bluetooth through the kernel: the stock modules built by device/kernel/build-bt.sh, `btbridge`
 # (plug's bridge, under its own name) between the chip and hci0, and BlueZ. A load that brought
@@ -141,6 +141,7 @@ UPDATE_FIRST=300
 update_checked=$(($(now) - UPDATE_EVERY + UPDATE_FIRST))
 
 trimmed=0
+voice_since=0
 while :; do
   t=$(now)
   look
@@ -176,9 +177,17 @@ while :; do
     log "starting plug"
     $OPT/plug serve </dev/null >/dev/null 2>>$STATE/plug.log &
   fi
+  # Once the boot is healthy: reading its model would slow the start. It is the first to go when
+  # memory runs out, so not again at once.
+  if [ -x $OPT/voice ] && [ -f $OPT/voice-model/en-ru-uk.tzf ] && ! running voice && [ "$(cat $STATE/bootcount 2>/dev/null)" = 0 ] &&
+    [ $((t - voice_since)) -ge 60 ]; then
+    log "starting voice"
+    voice_since=$t
+    $OPT/voice serve </dev/null >/dev/null 2>>$STATE/voice.log &
+  fi
   if [ $((t - trimmed)) -ge 60 ]; then
     trimmed=$t
-    for l in panel screen sensord plug bt; do trim $STATE/$l.log; done
+    for l in panel screen sensord plug bt voice; do trim $STATE/$l.log; done
   fi
 
   # Updates (update.sh): a first look UPDATE_FIRST seconds after start, then every UPDATE_EVERY, or

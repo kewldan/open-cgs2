@@ -5,7 +5,7 @@
 set -euo pipefail
 base=$1
 head=$2
-files=(device/open-cgs2/panel device/open-cgs2/sensord device/open-cgs2/adbd-auth.so bundle.tar)
+files=(device/open-cgs2/panel device/open-cgs2/sensord device/open-cgs2/voice device/open-cgs2/adbd-auth.so bundle.tar)
 
 size() { [ -f "$1" ] && wc -c < "$1" | tr -d ' ' || true; }
 kib() { awk -v b="$1" 'BEGIN { printf "%.1f KiB", b / 1024 }'; }

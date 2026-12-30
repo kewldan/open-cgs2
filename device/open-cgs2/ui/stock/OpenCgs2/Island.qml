@@ -7,7 +7,8 @@ import "island"
 // The island: a black pill at the top of the main pages that shows what is going on, one thing at
 // a time, most pressing first: an update (update.sh), a snoozed alarm, what Spotify plays, CO2 past
 // the window limit. It grows into a card for a few seconds when something new happens and on a
-// tap, and shrinks back; between sizes it moves on a spring, and its content fades and scales over.
+// tap, and shrinks back; a long press, or a tap on the page dots when there is no island, listens to
+// a voice command (Voice.qml). Between sizes it moves on a spring, and its content fades and scales over.
 // Hidden away from the main pages (stock main.qml and MainPage.qml bind windowDepth and mainDepth,
 // patched in by stockui) and while the screen is off.
 Item {
@@ -34,15 +35,18 @@ Item {
         ["downloading", "installing", "restarting"].indexOf(update.state) >= 0 ||
         (update.state === "done" && now / 1000 - update.at < 600 && seen.updateAt !== update.at) ||
         (update.state === "failed" && now / 1000 - update.at < 600 && seen.updateAt !== update.at))
-    // What is shown: "update", "alarm", "music", "co2" or "".
-    readonly property string kind: updateShown && kinds.update ? "update" : snoozed && kinds.alarm ? "alarm" : spotify.playing && kinds.music ? "music" : co2 >= co2Limit && kinds.co2 ? "co2" : ""
-    readonly property bool shown: kind !== "" && windowDepth === 1 && mainDepth === 1 && screenManager.isScreenOn
+    // What is shown: "voice", "update", "alarm", "music", "co2" or "".
+    readonly property string kind: voice.active ? "voice" : updateShown && kinds.update ? "update" : snoozed && kinds.alarm ? "alarm" : spotify.playing && kinds.music ? "music" : co2 >= co2Limit && kinds.co2 ? "co2" : ""
+    readonly property bool allowed: windowDepth === 1 && mainDepth === 1 && screenManager.isScreenOn
+    readonly property bool shown: kind !== "" && allowed
+    onAllowedChanged: if (!allowed) voice.stop()
     // The Spotify page shows the same music, so there the island grows for it only on a tap.
     readonly property bool onMusicPage: kind === "music" && spotify.pageVisible
     // Changes when there is something new to show: the island grows for a moment.
     readonly property string news: kind + "|" + (kind === "update" ? update.state : kind === "music" ? spotify.trackId : kind === "alarm" ? snoozed.alarmId : "")
 
-    readonly property color accent: kind === "music" ? "#1ed760"
+    readonly property color accent: kind === "voice" ? (voice.phase === "answer" && !voice.good ? "#ff9f0a" : "#64d2ff")
+        : kind === "music" ? "#1ed760"
         : kind === "alarm" ? "#ff9f0a"
         : kind === "co2" ? "#ffc22d"
         : update && update.state === "failed" ? "#ff453a"
@@ -64,7 +68,16 @@ Item {
         property double updateAt: 0
     }
 
+    // What was last shown besides the voice: after a command it is no news.
+    property string told: ""
     onNewsChanged: {
+        if (kind === "voice") {
+            glow.restart();
+            return;
+        }
+        if (news === told)
+            return;
+        told = news;
         if (!shown)
             return;
         // Not by onMusicPage, which may not have followed `kind` yet.
@@ -99,7 +112,7 @@ Item {
     Timer {
         interval: 66
         repeat: true
-        running: island.shown && island.kind === "music" && !uiPrefs.swiping
+        running: island.shown && (island.kind === "music" || island.kind === "voice" && voice.phase !== "answer") && !uiPrefs.swiping
         onTriggered: island.beat++
     }
     Timer {
@@ -127,7 +140,7 @@ Item {
     // The pill.
     readonly property size compactSize: Qt.size(kind === "update" ? 260 : kind === "alarm" ? 210 : kind === "co2" ? 220 : 200, 50)
     readonly property size expandedSize: Qt.size(580, kind === "music" ? 160 : kind === "update" && updateBusy ? 140 : 124)
-    readonly property size size: !shown ? Qt.size(60, 18) : expanded ? expandedSize : compactSize
+    readonly property size size: !shown ? Qt.size(60, 18) : expanded || kind === "voice" ? expandedSize : compactSize
 
     // A ring that leaves the pill when it grows.
     Rectangle {
@@ -150,6 +163,16 @@ Item {
         }
     }
 
+    // The page dots, while there is no island over them.
+    MouseArea {
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: 260
+        height: 72
+        enabled: island.allowed && !island.shown
+        visible: enabled
+        onClicked: voice.start()
+    }
+
     Rectangle {
         id: pill
         x: (island.width - width) / 2
@@ -169,7 +192,14 @@ Item {
         MouseArea {
             anchors.fill: parent
             anchors.margins: -10
+            enabled: island.shown
+            pressAndHoldInterval: 450
+            onPressAndHold: voice.start()
             onClicked: {
+                if (island.kind === "voice") {
+                    voice.stop();
+                    return;
+                }
                 if (island.kind === "update" && ["done", "failed"].indexOf(island.update.state) >= 0 && island.expanded) {
                     seen.updateAt = island.update.at;
                     return;
@@ -185,6 +215,51 @@ Item {
         Item {
             anchors.fill: parent
             clip: true
+
+            // A voice command.
+            Face {
+                active: island.kind === "voice"
+                Equalizer {
+                    x: 36
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: voice.phase !== "answer"
+                    ink: island.accent
+                    opacity: voice.phase === "listening" ? 1 : 0.4
+                    beat: voice.phase === "listening" ? island.beat : -1
+                }
+                Rectangle {
+                    x: 42
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 20
+                    height: 20
+                    radius: 10
+                    visible: voice.phase === "answer"
+                    color: island.accent
+                }
+                Column {
+                    x: 92
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 460
+                    spacing: 4
+                    QText {
+                        width: parent.width
+                        font.pixelSize: 28
+                        font.weight: Font.Medium
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        text: voice.phase === "listening" ? "Слушаю…" : voice.phase === "thinking" ? "Думаю…" : voice.phase === "answer" ? voice.title : "Секунду…"
+                    }
+                    QText {
+                        width: parent.width
+                        font.pixelSize: 20
+                        opacity: 0.6
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        visible: text !== ""
+                        text: voice.phase === "answer" ? voice.detail : voice.phase === "thinking" ? voice.quote : ""
+                    }
+                }
+            }
 
             // Music.
             Face {
