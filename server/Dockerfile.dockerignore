@@ -10,6 +10,7 @@
 !server
 !stockui
 !tls
+!voice
 !web
 !dashboard
 **/node_modules
