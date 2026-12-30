@@ -92,7 +92,7 @@ nice -n 19 tar -xf $WORK/device.tar -C $WORK/x || fail "unpacking failed"
 mv $WORK/x/open-cgs2 $NEW
 status installing "$latest" "$current" 88
 # What the release does not carry stays: the Bluetooth modules built for this kernel, the
-# voice's model, Qt plugins, ntpd.
+# voice's model and what it speaks with, Qt plugins, ntpd.
 for f in $OPT/*; do
   [ -e "$NEW/${f##*/}" ] || cp -a "$f" $NEW/
 done
@@ -107,7 +107,7 @@ if [ ! -f $NEW/ui/stock/StockMain.qml ]; then
     fail "stockui failed"
 fi
 status installing "$latest" "$current" 96
-chmod 755 $NEW/sensord $NEW/panel $NEW/plug $NEW/stockui $NEW/voice 2>/dev/null
+chmod 755 $NEW/sensord $NEW/panel $NEW/plug $NEW/stockui $NEW/voice $NEW/speech/say 2>/dev/null
 sync
 
 status restarting "$latest" "$current" 100

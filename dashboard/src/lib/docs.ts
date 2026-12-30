@@ -25,6 +25,9 @@ export interface SoundDoc {
   alert: number;
   snooze_minutes: number;
   swell_seconds: number;
+  /** How loud answers are spoken, 0 is silent, and the same in the quiet hours. */
+  voice: number;
+  voice_night: number;
 }
 export interface VentilationDoc {
   on: boolean;
@@ -233,6 +236,8 @@ const NORMALISE: { [N in DocName]: (v: unknown) => Docs[N] } = {
       alert: int(o.alert, 60, 0, 100),
       snooze_minutes: int(o.snooze_minutes, 9, 1, 60),
       swell_seconds: int(o.swell_seconds, 15, 0, 120),
+      voice: int(o.voice, 60, 0, 100),
+      voice_night: int(o.voice_night, 20, 0, 100),
     };
   },
   ventilation: (v) => {

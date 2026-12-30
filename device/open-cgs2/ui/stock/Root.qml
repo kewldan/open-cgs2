@@ -30,7 +30,9 @@ StockMain {
             switch (cmd.op) {
             case "test_sound":
                 // Not over an alarm, which `stop_sound` does not stop either.
-                if (alarmManager.ringing === 0)
+                if (cmd.kind === "voice")
+                    voice.sample();
+                else if (alarmManager.ringing === 0)
                     ringtoneManager.test(cmd.kind, cmd.ringtone);
                 break;
             case "stop_sound":
@@ -81,6 +83,9 @@ StockMain {
     property Spotify spotify: Spotify {}
     // What is said to the island, and what comes of it.
     property Voice voice: Voice {}
+    property Speech speech: Speech {
+        onBegan: voice.spoken(seconds)
+    }
     // The island at the top of the main pages; the stock stacks tell it their depth (stockui).
     property Island island: Island {
         parent: root.overlay

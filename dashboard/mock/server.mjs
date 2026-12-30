@@ -57,7 +57,7 @@ const docs = {
       ringtoneKey: "77ab01ce",
     },
   ],
-  sound: { alarm: 80, alert: 60, snooze_minutes: 9, swell_seconds: 15 },
+  sound: { alarm: 80, alert: 60, snooze_minutes: 9, swell_seconds: 15, voice: 60, voice_night: 20 },
   ventilation: { on: true, limit: 1000, rearm: 850, repeat_minutes: 45, quiet: { from: "00:00", to: "08:00" } },
   ui: {
     clock24: true,

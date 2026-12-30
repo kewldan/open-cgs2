@@ -15,7 +15,7 @@ the server gives). Every key is optional on the wire and falls back to the defau
 |---|---|
 | `screen` | `{"auto": true, "level": 500, "idle": 5, "idle_charging": 0, "night": {"on": false, "from": "00:00", "to": "08:00"}}`; level 20–1000; idle in minutes, one of 0 (never), 1, 5, 10, 15, 30 |
 | `alarms` | `[{"alarmId": 1, "hour": 7, "minute": 30, "displayTime": "07:30", "repeatDays": [1,2,3,4,5], "onoff": true, "delay": true, "ringtoneKey": "0961bb77"}]`; days 1 Monday – 7 Sunday, empty: once; `delay`: "Later" is offered; ids are unique and ≥ 1 |
-| `sound` | `{"alarm": 100, "alert": 60, "snooze_minutes": 9, "swell_seconds": 15}`; volumes 0–100, snooze 1–60, swell 0–120 |
+| `sound` | `{"alarm": 100, "alert": 60, "snooze_minutes": 9, "swell_seconds": 15, "voice": 60, "voice_night": 20}`; volumes 0–100, snooze 1–60, swell 0–120; `voice`: spoken answers, 0 is silent, `voice_night`: in the quiet hours of `ventilation` |
 | `ventilation` | `{"on": true, "limit": 1000, "rearm": 850, "repeat_minutes": 45, "quiet": {"from": "00:00", "to": "08:00"}}`; the "Open a window" alert, ppm; rearm < limit |
 | `ui` | `{"clock24": true, "battery_percentage": true, "pages": [{"id": "crypto", "on": true}, …], "island": {"update": true, "alarm": true, "music": true, "co2": true}}`; page ids `crypto`, `rates`, `github`, `omniflow`, `spotify`, `plug`, in the order shown after the stock pages |
 | `market` | `{"coins": [{"symbol": "BTC", "pair": "BTCUSDT", "name": "Bitcoin"}, …], "currencies": [{"code": "USD", "name": "US Dollar"}, …]}`; 1–6 of each, the first shown big; currencies by the Bank of Russia's codes |
@@ -75,7 +75,7 @@ Operations (`op`, `args`):
 | `screen` `{"on": bool}` | Switches the screen. |
 | `reboot`, `poweroff`, `restart_screen`, `restart_sensors` | The result comes before it happens. |
 | `update_check` | Looks for an update now. |
-| `test_sound` `{"kind": "alarm" or "alert", "ringtone": key}` | Plays once at that volume; `stop_sound` stops it. |
+| `test_sound` `{"kind": "alarm", "alert" or "voice", "ringtone": key}` | Plays once at that volume, or says a line; `stop_sound` stops it. |
 | `fireworks` `{"on": bool}` | Shows the New Year's fireworks now. |
 | `message` `{"text": "…", "seconds": 15}` | Shows a message on the screen, lighting it; 1–200 characters, 3–600 s. |
 | `wifi_scan`, `wifi_connect` `{"ssid", "psk", "key": "WPA2"}`, `wifi_select` `{"ssid"}`, `wifi_forget` `{"ssid"}` | As in `panel/src/wifi.rs`; the outcome arrives in the `wifi` state. |

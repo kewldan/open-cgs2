@@ -71,7 +71,7 @@ ntp_conf() {
 }
 
 # Files in /userdata can lose their executable bit across a reboot on some firmware.
-chmod 755 $OPT/sensord $OPT/panel $OPT/plug $OPT/voice 2>/dev/null
+chmod 755 $OPT/sensord $OPT/panel $OPT/plug $OPT/voice $OPT/speech/say 2>/dev/null
 
 # Bluetooth through the kernel: the stock modules built by device/kernel/build-bt.sh, `btbridge`
 # (plug's bridge, under its own name) between the chip and hci0, and BlueZ. A load that brought

@@ -59,7 +59,7 @@ screen's Settings → Screen pages write and `panel` reads again when it changes
 
 ## Voice
 
-Nothing to set. A tap on the page dots, or a long press on the island, and then for example:
+A tap on the page dots, or a long press on the island, and then for example:
 
 | | |
 |---|---|
@@ -68,11 +68,23 @@ Nothing to set. A tap on the page dots, or a long press on the island, and then 
 | Spotify | «следующий трек», «предыдущий трек», «пауза», «продолжи музыку» |
 | Brightness | «ярче», «темнее», «яркость 50 процентов», «включи автояркость» |
 | Questions | «какая температура», «какая влажность», «какой CO2», «как воздух», «какая погода», «который час» |
+| Its own voice | «говори громче», «говори тише», «отвечай молча», «отвечай вслух» |
 | Pages | «открой погоду», «открой розетку», «открой Spotify», «открой крипту», «открой курсы», «открой настройки» |
 
 The plug and the alarms go only by their own words, never by a guess. Delete
 `/opt/open-cgs2/voice-model` to turn voice off; its log is `/userdata/open-cgs2/voice.log`, without
 what was said.
+
+Questions, alarms and what went wrong are answered aloud, if `scripts/voice-speech.sh` was run before
+`scripts/bundle.sh`. The rest is silent: the plug, the brightness, tracks and pages answer for
+themselves. How loud is in `/userdata/open-cgs2/sound.json`, 0 to 100, where 0 is silent:
+
+| Key | Default | |
+|---|---|---|
+| `voice` | `60` | Spoken answers; 0 also by night. |
+| `voice_night` | `20` | The same in the quiet hours of `ventilation.json`, 00:00 to 08:00 unless set. |
+
+An alarm that rings cuts an answer short.
 
 ## The control panel
 

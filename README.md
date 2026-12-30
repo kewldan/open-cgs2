@@ -64,6 +64,10 @@ so with [TinyASR](https://github.com/dkaraush/tinyasr) and reads the microphone 
 the end of the phrase. It needs its model, 40 MB, which releases go without:
 `scripts/voice-model.sh` before `scripts/bundle.sh`.
 
+It answers aloud what cannot be seen to have happened: questions, alarms and what went wrong, with
+[RHVoice](https://github.com/RHVoice/RHVoice)'s voice Elena, more quietly in the quiet hours.
+`scripts/voice-speech.sh` builds it (13 MB, Docker); without it the answers are only shown.
+
 The summary page leads: the clock, the weather and CO2, temperature and humidity. The weather is
 Saint Petersburg's unless `/userdata/open-cgs2/location.json` says otherwise
 (`{"city": "…", "latitude": …, "longitude": …}`), merged from four Open-Meteo models (ECMWF, ICON,

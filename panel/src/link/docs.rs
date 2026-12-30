@@ -139,6 +139,8 @@ pub fn clean(name: &str, v: &Value) -> (Value, Option<String>) {
             "alert": c.int(v, "alert", 60, (0, 100)),
             "snooze_minutes": c.int(v, "snooze_minutes", 9, (1, 60)),
             "swell_seconds": c.int(v, "swell_seconds", 15, (0, 120)),
+            "voice": c.int(v, "voice", 60, (0, 100)),
+            "voice_night": c.int(v, "voice_night", 20, (0, 100)),
         }),
         "ventilation" => {
             let limit = c.int(v, "limit", 1000, (400, 10000));

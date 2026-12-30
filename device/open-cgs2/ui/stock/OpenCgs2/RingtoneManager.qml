@@ -9,6 +9,10 @@ Item {
     id: manager
     property int overlimitVolume: 60
     property int alarmClockVolume: 100
+    property int voiceVolume: 60
+    property int voiceNightVolume: 20
+    // What plays is a spoken answer, which anything else takes the place of.
+    property bool speaking: false
     property int snoozeMinutes: 9
     property int swellSeconds: 15
     property var ringtones: []
@@ -28,6 +32,7 @@ Item {
 
     // `key`'s ringtone; `loop` repeats it until stopPlay(), swelling as an alarm does.
     function playAlarmRintone(key, loop) {
+        speaking = false;
         sound.stop();
         // One this firmware does not have would leave an alarm silent.
         var known = ringtones.some(function(r) { return r.key === key; });
@@ -55,8 +60,26 @@ Item {
             sound.volume = overlimitVolume / 100;
     }
     function stopPlay() {
+        speaking = false;
         swell.stop();
         sound.stop();
+    }
+    // By the same player as the ringtones, as the sound card takes one at a time: an alarm that
+    // found it taken would be silent.
+    function speak(url, volume) {
+        if (sound.playing && !speaking)
+            return false;
+        stopPlay();
+        speaking = true;
+        sound.source = url;
+        sound.loops = 1;
+        sound.volume = volume / 100;
+        sound.play();
+        return true;
+    }
+    function hush() {
+        if (speaking)
+            stopPlay();
     }
 
     // The volume page's sliders set these; kept in sound.json.
@@ -67,6 +90,8 @@ Item {
             function pick(n, other) { return typeof n === "number" ? n : other; }
             manager.alarmClockVolume = pick(v.alarm, 100);
             manager.overlimitVolume = pick(v.alert, 60);
+            manager.voiceVolume = pick(v.voice, 60);
+            manager.voiceNightVolume = pick(v.voice_night, 20);
             manager.snoozeMinutes = pick(v.snooze_minutes, 9);
             manager.swellSeconds = pick(v.swell_seconds, 15);
             if (missing)

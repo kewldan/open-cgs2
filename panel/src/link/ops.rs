@@ -87,7 +87,7 @@ pub fn call(root: &Root, ui: &Ui, op: &str, args: &Value) -> Done {
         "restart_sensors" => later(move || root.system(&["killall", "sensord"])),
         "update_check" => done(std::fs::write(root.run("update-now"), "").map_err(|e| e.to_string())),
         "test_sound" => {
-            let kind = args["kind"].as_str().filter(|k| ["alarm", "alert"].contains(k)).ok_or("kind: alarm or alert")?;
+            let kind = args["kind"].as_str().filter(|k| ["alarm", "alert", "voice"].contains(k)).ok_or("kind: alarm, alert or voice")?;
             let ringtone = args["ringtone"].as_str().unwrap_or("");
             if !ringtone.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
                 return Err("ringtone: not a ringtone's key".into());

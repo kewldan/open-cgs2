@@ -1,18 +1,22 @@
 //! Voice commands in Russian, recognized on the device by TinyASR.
 //!
 //! `voice serve` answers the screen (ui/stock/OpenCgs2/Voice.qml): it asks for a phrase in
-//! /run/open-cgs2/voice/cmd, {"n": number, "op": "listen" | "cancel"}, and follows it in .../state,
+//! /run/open-cgs2/voice/cmd, {"n": number, "op": "listen" | "cancel", "aloud": whether the answer will
+//! be spoken}, and follows it in .../state,
 //! {"n", "state": "listening" | "thinking" | "heard" | "nothing" | "failed", "text", "command"}.
+//! What it asks for in .../say, {"n", "text"}, is answered in .../said with {"n", "file", "seconds"}, a WAV beside it.
 //! The microphone is read only from the one to the other, and nothing leaves the device.
 //! `voice hear FILE.raw…` says what recordings (the codec's four channels at 48 kHz) ask for.
 
 mod audio;
 mod commands;
 mod listen;
+mod speech;
 
 use audio::{Microphone, BLOCK};
 use listen::{Event, Session, Step};
 use serde_json::{json, Value};
+use speech::Speech;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command as Program, Stdio};
@@ -26,8 +30,10 @@ const THREADS: usize = 2;
 
 #[derive(Debug, PartialEq)]
 pub enum Command {
-    Listen(u64),
+    /// The voice is to be loaded meanwhile, if so said.
+    Listen(u64, bool),
     Cancel(u64),
+    Say(u64, String),
 }
 
 type Error = Box<dyn std::error::Error>;
@@ -63,27 +69,35 @@ fn parse(text: &str) -> Option<Command> {
     let v: Value = serde_json::from_str(text).ok()?;
     let n = v["n"].as_u64()?;
     match v["op"].as_str()? {
-        "listen" => Some(Command::Listen(n)),
+        "listen" => Some(Command::Listen(n, v["aloud"] == true)),
         "cancel" => Some(Command::Cancel(n)),
         _ => None,
     }
 }
 
-/// Sends each new command. The kernel says when the file is written, so waiting costs nothing.
+fn parse_say(text: &str) -> Option<Command> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    Some(Command::Say(v["n"].as_u64()?, v["text"].as_str()?.into()))
+}
+
+/// Sends each new command. The kernel says when a file is written, so waiting costs nothing.
 fn watch(dir: &Path, events: Sender<Event>) -> Result<(), Error> {
-    let file = dir.join("cmd");
+    type Parse = fn(&str) -> Option<Command>;
+    // In files of their own: the screen may ask to listen right after it has asked to say.
+    let mut files = [("say", parse_say as Parse), ("cmd", parse)].map(|(name, parse)| (dir.join(name), parse, String::new()));
     let wait = changes(dir)?;
     std::thread::spawn(move || {
-        let mut last = String::new();
         loop {
-            let text = std::fs::read_to_string(&file).unwrap_or_default();
-            if text != last {
-                if let Some(c) = parse(&text) {
-                    if events.send(Event::Command(c)).is_err() {
-                        return;
+            for (file, parse, last) in &mut files {
+                let text = std::fs::read_to_string(file).unwrap_or_default();
+                if text != *last {
+                    if let Some(c) = parse(&text) {
+                        if events.send(Event::Command(c)).is_err() {
+                            return;
+                        }
                     }
+                    *last = text;
                 }
-                last = text;
             }
             wait();
         }
@@ -113,9 +127,13 @@ fn changes(_: &Path) -> Result<impl Fn() + Send, Error> {
 }
 
 fn write(dir: &Path, v: Value) {
-    let tmp = dir.join("state.tmp");
-    if let Err(e) = std::fs::write(&tmp, v.to_string()).and_then(|_| std::fs::rename(tmp, dir.join("state"))) {
-        eprintln!("voice: state: {e}");
+    put(dir, "state", v);
+}
+
+fn put(dir: &Path, name: &str, v: Value) {
+    let tmp = dir.join(format!("{name}.tmp"));
+    if let Err(e) = std::fs::write(&tmp, v.to_string()).and_then(|_| std::fs::rename(tmp, dir.join(name))) {
+        eprintln!("voice: {name}: {e}");
     }
 }
 
@@ -145,27 +163,45 @@ fn serve() -> Result<(), Error> {
     let dir = folder("VOICE_RUN", "/run/open-cgs2/voice");
     std::fs::create_dir_all(&dir)?;
     // One asked for before this start is not answered.
-    let _ = std::fs::remove_file(dir.join("cmd"));
+    for old in ["cmd", "say", "said"] {
+        let _ = std::fs::remove_file(dir.join(old));
+    }
     let (models, vad) = load()?;
     let (events, inbox) = channel();
     watch(&dir, events.clone())?;
     write(&dir, json!({ "state": "ready" }));
 
+    let mut speech = Speech::new(&dir, events.clone());
     let mut now: Option<(Session, Recorder)> = None;
     let mut shown = Step::Listen;
     // A microphone that gives nothing would leave the screen listening for ever.
     let mut since = Instant::now();
     loop {
-        let event = match inbox.recv_timeout(Duration::from_secs(if now.is_some() { 2 } else { 3600 })) {
+        let wait = if now.is_some() { Duration::from_secs(2) } else if speech.loaded() { speech::REST } else { Duration::from_secs(3600) };
+        let event = match inbox.recv_timeout(wait) {
             Ok(e) => Some(e),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
             Err(e) => return Err(e.into()),
         };
+        if let Some(Event::Command(Command::Say(n, text))) = event {
+            speech.say(n, &text);
+            continue;
+        }
+        if let Some(Event::Said { file, seconds }) = event {
+            if let (Some(n), Some(name)) = (speech.said(&file), file.file_name()) {
+                put(&dir, "said", json!({ "n": n, "file": name.to_string_lossy(), "seconds": seconds }));
+            }
+            continue;
+        }
         if let Some(Event::Command(command)) = event {
             // The one before is over either way: its microphone goes, and what it still hears is
             // not of this session.
             now = None;
-            if let Command::Listen(n) = command {
+            speech.hush();
+            if let Command::Listen(n, aloud) = command {
+                if aloud {
+                    speech.warm();
+                }
                 match recorder() {
                     Ok((child, out)) => {
                         record(out, n, events.clone());
@@ -181,7 +217,10 @@ fn serve() -> Result<(), Error> {
             }
             continue;
         }
-        let Some((session, _)) = now.as_mut() else { continue };
+        let Some((session, _)) = now.as_mut() else {
+            speech.rest();
+            continue;
+        };
         let id = session.id;
         let step = match event {
             Some(Event::Audio { session: s, chunk }) if s == id => session.audio(&chunk),
@@ -230,7 +269,7 @@ fn hear(files: &[String]) -> Result<(), Error> {
                 Event::Audio { chunk, .. } => session.audio(&chunk),
                 Event::Heard { take, text, .. } => session.heard(take, text),
                 Event::Ended { .. } => session.ended(),
-                Event::Command(_) => continue,
+                Event::Command(_) | Event::Said { .. } => continue,
             };
             match step {
                 Step::Heard(text) => break Some(text),
@@ -263,7 +302,9 @@ mod tests {
 
     #[test]
     fn commands_from_the_screen() {
-        assert_eq!(parse(r#"{"n":12,"op":"listen"}"#), Some(Command::Listen(12)));
+        assert_eq!(parse(r#"{"n":12,"op":"listen"}"#), Some(Command::Listen(12, false)));
+        assert_eq!(parse(r#"{"n":12,"op":"listen","aloud":true}"#), Some(Command::Listen(12, true)));
+        assert_eq!(parse_say(r#"{"n":14,"text":"Да"}"#), Some(Command::Say(14, "Да".into())));
         assert_eq!(parse(r#"{"n":13,"op":"cancel"}"#), Some(Command::Cancel(13)));
         for bad in ["", "{", r#"{"op":"listen"}"#, r#"{"n":1,"op":"shout"}"#] {
             assert_eq!(parse(bad), None);

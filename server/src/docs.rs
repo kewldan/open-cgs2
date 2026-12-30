@@ -76,7 +76,14 @@ fn kind(name: &str) -> Option<&'static Kind> {
             ("night", NIGHT),
         ]),
         "alarms" => &List(&ALARM, 0, 50),
-        "sound" => &Obj(&[("alarm", Int(0, 100)), ("alert", Int(0, 100)), ("snooze_minutes", Int(1, 60)), ("swell_seconds", Int(0, 120))]),
+        "sound" => &Obj(&[
+            ("alarm", Int(0, 100)),
+            ("alert", Int(0, 100)),
+            ("snooze_minutes", Int(1, 60)),
+            ("swell_seconds", Int(0, 120)),
+            ("voice", Int(0, 100)),
+            ("voice_night", Int(0, 100)),
+        ]),
         "ventilation" => &Obj(&[
             ("on", Bool),
             ("limit", Int(400, 5000)),

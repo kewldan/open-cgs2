@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+import wave
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
@@ -295,6 +296,14 @@ class StockScreenTests(unittest.TestCase):
         state(state="heard", text=text, command=command)
         self.wait(lambda: self.js("voice.phase") in then)
 
+    def aloud(self):
+        """What the screen has asked `voice` to say, or None."""
+        QTest.qWait(50)
+        file = self.run_dir / "voice/say"
+        text = json.loads(file.read_text())["text"] if file.exists() else None
+        file.unlink(missing_ok=True)
+        return text
+
     def said(self):
         out = self.js("voice.good"), self.js("voice.title"), self.js("voice.detail")
         self.js("voice.rest()")
@@ -316,10 +325,12 @@ class StockScreenTests(unittest.TestCase):
         self.until("!voice.active")
 
         self.hear({"op": "ask", "what": "temperature"}, "Какая температура?")
+        self.assertEqual(self.aloud(), "Дома 21 и 5 градуса")
         self.assertEqual(self.said(), (True, "Дома 21,5°", "«Какая температура»"))
         self.hear({"op": "ask", "what": "pm25"})
         self.assertIs(self.said()[0], False)
         self.hear({"op": "ask", "what": "air"})
+        self.assertEqual(self.aloud(), "Воздух терпимый. Углекислый газ 900")
         self.assertEqual(self.said()[1:], ("Воздух терпимый", "CO2 900 ppm"))
         # Over an island that shows something else: a tap is for that, a long press listens.
         self.js("alarmManager.delayedAlarms = [{ alarmId: 99, at: Date.now() + 600000, triggeredTimes: 0, downcount: '' }]")
@@ -338,6 +349,7 @@ class StockScreenTests(unittest.TestCase):
         # Alarms: a new one, the same again, and the next one off.
         for _ in range(2):
             self.hear({"op": "alarm_set", "hour": 7, "minute": 30, "days": [1, 2, 3, 4, 5]})
+            self.assertEqual(self.aloud(), "Будильник на 7:30, по будням")
             self.assertEqual(self.said()[1], "Будильник на 07:30, по будням")
         QTest.qWait(100)
         self.assertEqual([(a["hour"], a["minute"], a["repeatDays"], a["onoff"], a["delay"]) for a in self.read("alarms")], [(7, 30, [1, 2, 3, 4, 5], True, True)])
@@ -366,12 +378,14 @@ class StockScreenTests(unittest.TestCase):
         self.hear({"op": "plug", "on": True})
         self.assertEqual(self.said()[:2], (False, "Розетка не подключена"))
         plug.write_text(json.dumps({"paired": True, "online": True, "on": False}))
+        self.aloud()
         self.hear({"op": "plug", "on": True}, then=("thinking",))
         self.wait(lambda: (self.run_dir / "plug-cmd").exists() and (self.run_dir / "plug-cmd").read_text() == "on")
         QTest.qWait(400)
         self.assertEqual(self.js("voice.phase"), "thinking")
         plug.write_text(json.dumps({"paired": True, "online": True, "on": True}))
         self.until("voice.phase === 'answer'")
+        self.assertIsNone(self.aloud())
         self.assertEqual(self.said()[:2], (True, "Розетка включена"))
 
         names = self.pages()
@@ -386,6 +400,71 @@ class StockScreenTests(unittest.TestCase):
         self.js("voice.start()")
         self.until("voice.phase === 'answer' && !voice.good")
         self.assertEqual(self.said()[1], "Голос не отвечает")
+        self.assertEqual(self.warnings, [])
+
+    def test_answers_aloud(self):
+        self.write("sound", {"alarm": 10, "alert": 90, "snooze_minutes": 3, "swell_seconds": 0, "voice": 40, "voice_night": 5})
+        self.write("ventilation", {"quiet": {"from": "00:00", "to": "00:00"}})
+        self.start()
+        self.until("alarmManager.loaded && ventilation.prefs.loaded && ringtoneManager.voiceVolume === 40 && island.allowed")
+        voice = self.run_dir / "voice"
+
+        def speak(seconds):
+            """Answers the screen as `voice` would, with silence."""
+            self.until("speech.awaited")
+            QTest.qWait(50)
+            n = int(self.js("speech.n"))
+            with wave.open(str(voice / f"said-{n}.wav"), "wb") as w:
+                w.setparams((1, 2, 24000, 0, "NONE", ""))
+                w.writeframes(bytes(int(seconds * 24000) * 2))
+            (voice / "said.tmp").write_text(json.dumps({"n": n, "file": f"said-{n}.wav", "seconds": seconds}))
+            (voice / "said.tmp").rename(voice / "said")
+            self.until("!speech.awaited")
+
+        # The card stays until the end is heard.
+        self.hear({"op": "ask", "what": "time"})
+        self.assertRegex(self.aloud(), r"^Сейчас \d+:\d\d$")
+        speak(5)
+        self.assertEqual((self.js("ringtoneManager.speaking"), self.js("voice.hide.interval")), (True, 6000))
+        # A tap cuts it short, and so does an alarm, which keeps the player.
+        self.js("voice.stop()")
+        self.assertIs(self.js("ringtoneManager.speaking"), False)
+        self.hear({"op": "ask", "what": "time"})
+        speak(5)
+        self.js("ringtoneManager.alarmClockVolume = 0")
+        self.js("ringtoneManager.playAlarmRintone('', true)")
+        self.js("voice.rest()")
+        self.assertIs(self.js("ringtoneManager.speaking"), False)
+        self.js("ringtoneManager.stopPlay()")
+        # What comes after the card has gone is not played.
+        self.hear({"op": "ask", "what": "time"})
+        self.js("voice.rest()")
+        self.assertIs(self.js("speech.awaited"), False)
+
+        # Louder, quieter and silent; the night has a level of its own.
+        self.hear({"op": "speech", "to": "louder"})
+        self.assertEqual(self.said()[1], "Громкость голоса 60%")
+        self.write("ventilation", {"quiet": {"from": "00:00", "to": "23:59"}})
+        self.sync(["ventilation"])
+        self.until("speech.level() === 5")
+        self.hear({"op": "speech", "to": "quieter"})
+        self.assertEqual(self.said()[1], "Громкость голоса 10%")
+        self.aloud()
+        self.hear({"op": "speech", "to": "off"})
+        self.assertIsNone(self.aloud())
+        self.said()
+        self.hear({"op": "ask", "what": "time"})
+        self.assertIsNone(self.aloud())
+        self.said()
+        QTest.qWait(400)
+        self.assertEqual({k: self.read("sound")[k] for k in ("voice", "voice_night")}, {"voice": 0, "voice_night": 10})
+        self.hear({"op": "speech", "to": "on"})
+        self.assertEqual(self.aloud(), "Отвечаю вслух")
+        self.said()
+
+        for value, said in ((1, "1 градус"), (-3, "минус 3 градуса"), (12, "12 градусов"), (0, "0 градусов"), (21.5, "21 и 5 градуса")):
+            self.assertEqual(self.js(f"speech.amount({value}, 'градус', 'градуса', 'градусов')"), said)
+        self.assertEqual(self.js("voice.when({ hour: 7, minute: 0, repeatDays: [5, 1, 3] }, true)"), "по понедельникам, средам и пятницам")
         self.assertEqual(self.warnings, [])
 
     def wait(self, ready, seconds=8):

@@ -30,6 +30,8 @@ pub enum Event {
     Ended { session: u64 },
     Heard { session: u64, take: u32, text: String },
     Command(crate::Command),
+    /// `say` has written what it was asked for.
+    Said { file: std::path::PathBuf, seconds: f64 },
 }
 
 #[derive(Debug, PartialEq)]

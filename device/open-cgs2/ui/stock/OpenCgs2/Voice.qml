@@ -2,7 +2,8 @@ import QtQml 2.14
 
 // Voice commands: asks `voice` (voice/src/main.rs) for a phrase, follows it and does what it asks
 // for. The island shows it: `phase` is "" at rest, then "opening", "listening", "thinking" and
-// "answer" with `title` and `detail`. The phrases are Russian, and so are the answers.
+// "answer" with `title` and `detail`. The phrases are Russian, and so are the answers. What cannot
+// be seen to have happened is also said aloud (Speech.qml): answers, alarms and what went wrong.
 QtObject {
     id: voice
     property string phase: ""
@@ -21,6 +22,7 @@ QtObject {
         if (active || alarmManager.ringing !== 0)
             return;
         n = Math.max(Date.now(), n + 1);
+        speech.hush();
         quote = "";
         phase = "opening";
         ask("listen");
@@ -35,17 +37,32 @@ QtObject {
         n += 1;
         [hide, confirm, settle].forEach(function(t) { t.stop(); });
         phase = "";
+        speech.hush();
     }
-    function say(ok, text, more) {
+    // `aloud` is how it is said; what went wrong is said as it is written.
+    function say(ok, text, more, aloud) {
         good = ok;
         title = text;
         detail = more || "";
         phase = "answer";
         hide.interval = 4000;
         hide.restart();
+        speech.say(aloud === undefined ? (ok ? "" : text) : aloud);
+    }
+    // It stays until the end is heard.
+    function spoken(seconds) {
+        if (phase !== "answer")
+            return;
+        hide.interval = Math.max(3500, seconds * 1000 + 1000);
+        hide.restart();
+    }
+    // For the control panel: how loud the voice is.
+    function sample() {
+        if (!active)
+            speech.say("Вот так звучит мой голос.");
     }
 
-    function ask(op) { put(dir + "cmd", JSON.stringify({ n: n, op: op })); }
+    function ask(op) { put(dir + "cmd", JSON.stringify({ n: n, op: op, aloud: speech.level() > 0 })); }
     function put(url, text) {
         var x = new XMLHttpRequest();
         x.open("PUT", url);
@@ -80,13 +97,13 @@ QtObject {
         var late = Date.now() - n;
         if (!v || v.n !== n) {
             if (late > 3000)
-                say(false, "Голос не отвечает", "Он загружается пару минут после включения");
+                say(false, "Голос не отвечает", "Он загружается пару минут после включения", "");
         } else if (v.state === "listening" || v.state === "thinking") {
             phase = v.state;
             if (late > 25000)
                 stop();
         } else if (v.state === "nothing") {
-            say(false, "Ничего не слышно", "Говорите сразу после «Слушаю»");
+            say(false, "Ничего не слышно", "Говорите сразу после «Слушаю»", "");
         } else if (v.state === "failed") {
             say(false, "Микрофон не отвечает");
         } else if (v.state === "heard") {
@@ -114,6 +131,7 @@ QtObject {
             return say(false, alarmManager.delayedAlarms.length ? "Будильник уже отложен" : "Сейчас ничего не звонит", quote);
         case "music": return music(c.what);
         case "brightness": return brightness(c);
+        case "speech": return tune(c.to);
         case "ask": return answer(c.what);
         case "open":
             if (!uiPrefs.show(c.page + "View"))
@@ -164,11 +182,16 @@ QtObject {
         }
         return best;
     }
-    function when(a) {
+    function when(a, aloud) {
         var days = a.repeatDays.slice().sort().join("");
-        if (days)
+        if (days) {
+            var names = days.split("").map(function(d) {
+                return (aloud ? ["", "понедельникам", "вторникам", "средам", "четвергам", "пятницам", "субботам", "воскресеньям"]
+                    : ["", "пн", "вт", "ср", "чт", "пт", "сб", "вс"])[d];
+            });
             return days === "1234567" ? "каждый день" : days === "12345" ? "по будням" : days === "67" ? "по выходным"
-                : a.repeatDays.slice().sort().map(function(d) { return ["", "пн", "вт", "ср", "чт", "пт", "сб", "вс"][d]; }).join(", ");
+                : !aloud ? names.join(", ") : "по " + names.join(", ").replace(/, ([^,]*)$/, " и $1");
+        }
         return new Date(Date.now() + untilAlarm(a)).getDate() === new Date().getDate() ? "сегодня" : "завтра";
     }
     function alarm(hour, minute, days) {
@@ -181,28 +204,29 @@ QtObject {
         else
             alarmManager.editAlarm(-1, hour * 10000 + minute * 100, days.join(","), ringtoneManager.defaultRingtoneKey, true);
         var a = alarmManager.alarms.find(same);
-        say(true, "Будильник на " + a.displayTime + ", " + when(a), quote);
+        say(true, "Будильник на " + a.displayTime + ", " + when(a), quote, "Будильник на " + speech.time(hour, minute) + ", " + when(a, true));
     }
     // The one that would ring next.
     function alarmOff() {
         if (alarmManager.delayedAlarms.length) {
             alarmManager.skipDelayedAlarm(alarmManager.delayedAlarms[0].alarmId);
-            return say(true, "Отложенный будильник отменён", quote);
+            return say(true, "Отложенный будильник отменён", quote, "Отложенный будильник отменён");
         }
         var next = alarmManager.alarms.filter(function(a) { return a.onoff; })
             .sort(function(a, b) { return untilAlarm(a) - untilAlarm(b); })[0];
         if (!next)
             return say(false, "Включённых будильников нет", quote);
         var text = "Выключен будильник " + next.displayTime + ", " + when(next);
+        var aloud = "Выключен будильник на " + speech.time(next.hour, next.minute) + ", " + when(next, true);
         alarmManager.setAlarmEnable(next.alarmId, false);
-        say(true, text, quote);
+        say(true, text, quote, aloud);
     }
 
     // Spotify's answer comes with the network's delay; what it refuses is in `notice`.
     property string asked: ""
     function music(what) {
         if (!spotify.config)
-            return say(false, "Spotify не подключён", quote);
+            return say(false, "Spotify не подключён", quote, "Спотифай не подключён");
         phase = "thinking";
         asked = what;
         spotify.notice = "";
@@ -215,7 +239,7 @@ QtObject {
             if (voice.phase !== "thinking")
                 return;
             if (spotify.notice)
-                voice.say(false, "Spotify не послушался", spotify.notice);
+                voice.say(false, "Spotify не послушался", spotify.notice, "Спотифай не послушался");
             else
                 voice.say(true, { next: "Следующий трек", previous: "Предыдущий трек", pause: "Пауза", play: "Играю" }[voice.asked], voice.quote);
         }
@@ -242,29 +266,57 @@ QtObject {
         });
     }
 
+    // How loud the answers are, by night the night's.
+    function tune(to) {
+        var r = ringtoneManager, night = ventilation.quiet(new Date());
+        function set(key, level) {
+            var v = {};
+            v[key] = level;
+            r.prefs.put(v);
+            r.prefs.ready();
+        }
+        if (to === "off") {
+            set("voice", 0);
+            return say(true, "Отвечаю молча", quote);
+        }
+        if (r.voiceVolume === 0)
+            set("voice", 60);
+        if (night && r.voiceNightVolume === 0)
+            set("voice_night", 20);
+        if (to === "on")
+            return say(true, "Отвечаю вслух", quote, "Отвечаю вслух");
+        var now = speech.level(), next = Math.max(10, Math.min(100, now + (to === "louder" ? 20 : -20)));
+        set(night ? "voice_night" : "voice", next);
+        say(true, "Громкость голоса " + next + "%", quote, next === now ? (to === "louder" ? "Громче не могу" : "Тише не могу") : "Теперь так");
+    }
+
     function answer(what) {
         var a = airdataController;
-        function reading(sensor, before, unit) {
+        function reading(sensor, before, unit, said, one, few, many) {
             if (sensor.valid)
-                say(true, before + sensor.valueString.replace(".", ",") + unit, quote);
+                say(true, before + sensor.valueString.replace(".", ",") + unit, quote,
+                    said + (one ? speech.amount(Number(sensor.valueString), one, few, many) : speech.number(Number(sensor.valueString))));
             else
                 say(false, "Датчик сейчас молчит", quote);
         }
         switch (what) {
-        case "temperature": return reading(a.airTEMP, "Дома ", "°");
-        case "humidity": return reading(a.airHUMI, "Влажность ", "%");
-        case "co2": return reading(a.airCO2, "CO2 ", " ppm");
-        case "pm25": return reading(a.airPM25, "PM2.5 ", " мкг/м³");
-        case "noise": return reading(a.airNoise, "Шум ", " дБ");
-        case "time": return say(true, "Сейчас " + Qt.formatTime(new Date(), "HH:mm"), quote);
+        case "temperature": return reading(a.airTEMP, "Дома ", "°", "Дома ", "градус", "градуса", "градусов");
+        case "humidity": return reading(a.airHUMI, "Влажность ", "%", "Влажность ", "процент", "процента", "процентов");
+        case "co2": return reading(a.airCO2, "CO2 ", " ppm", "Углекислый газ ");
+        case "pm25": return reading(a.airPM25, "PM2.5 ", " мкг/м³", "Пыль ", "микрограмм", "микрограмма", "микрограммов");
+        case "noise": return reading(a.airNoise, "Шум ", " дБ", "Шум ", "децибел", "децибела", "децибел");
+        case "time":
+            var t = new Date();
+            return say(true, "Сейчас " + Qt.formatTime(t, "HH:mm"), quote, "Сейчас " + speech.time(t.getHours(), t.getMinutes()));
         case "outside":
             var w = locationController.weatherData;
-            return w.isValid ? say(true, "На улице " + w.temperature + "°", quote) : say(false, "Погоды пока нет", quote);
+            return w.isValid ? say(true, "На улице " + w.temperature + "°", quote, "На улице " + speech.amount(Number(w.temperature), "градус", "градуса", "градусов")) : say(false, "Погоды пока нет", quote);
         case "air":
             if (!a.airCO2.valid)
                 return say(false, "Датчик сейчас молчит", quote);
             var co2 = a.airCO2.rawValue;
-            return say(true, co2 >= ventilation.limit ? "Пора проветрить" : co2 >= 800 ? "Воздух терпимый" : "Воздух свежий", "CO2 " + Math.round(co2) + " ppm");
+            var air = co2 >= ventilation.limit ? "Пора проветрить" : co2 >= 800 ? "Воздух терпимый" : "Воздух свежий";
+            return say(true, air, "CO2 " + Math.round(co2) + " ppm", air + ". Углекислый газ " + Math.round(co2));
         }
         say(false, "Не понял", quote);
     }

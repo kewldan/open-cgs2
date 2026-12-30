@@ -215,6 +215,20 @@ fn by_words(text: &str) -> Option<Value> {
         // Exactly one of the two, and not "не включай".
         return (on != off && !not).then(|| json!({ "op": "plug", "on": on }));
     }
+    // How it answers: "говори громче", "отвечай молча".
+    let speech = |v: Value| Some(json!({ "op": "speech", "to": v }));
+    if words.iter().any(|w| ["говори", "отвечай", "вслух", "голос", "голосом", "голоса"].contains(w)) {
+        return match (has(&["громче"]), has(&["тише"])) {
+            (true, false) => speech(json!("louder")),
+            (false, true) => speech(json!("quieter")),
+            _ if not || off || has(&["молча", "убер", "текст"]) => speech(json!("off")),
+            _ if words != ["голос"] => speech(json!("on")),
+            _ => None,
+        };
+    }
+    if has(&["молчи", "замолч", "помолч"]) && !not {
+        return speech(json!("off"));
+    }
     if not {
         return None;
     }
@@ -366,7 +380,12 @@ mod tests {
         is("яркость на тридцать пять", json!({ "op": "brightness", "percent": 35 }));
         is("Яркость на максимум", json!({ "op": "brightness", "percent": 100 }));
         is("Включи автояркость", json!({ "op": "brightness", "auto": true }));
-        for s in ["", "Привет", "Спасибо большое", "Включи свет", "Открой", "Какой-то разговор по телевизору", "не надо дальше"] {
+        for (s, to) in [("Говори громче.", "louder"), ("Говори погромче", "louder"), ("Отвечай тише", "quieter"), ("Сделай голос тише", "quieter"),
+                        ("Отвечай молча", "off"), ("Молчи!", "off"), ("Замолчи", "off"), ("Не отвечай вслух", "off"), ("Выключи голос", "off"),
+                        ("Включи голос", "on"), ("Отвечай вслух", "on"), ("Говори", "on")] {
+            is(s, json!({ "op": "speech", "to": to }));
+        }
+        for s in ["", "Голос", "не молчи", "Привет", "Спасибо большое", "Включи свет", "Открой", "Какой-то разговор по телевизору", "не надо дальше"] {
             none(s);
         }
     }

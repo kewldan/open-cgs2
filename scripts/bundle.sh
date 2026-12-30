@@ -25,6 +25,8 @@ if [ -f dist/voice/en-ru-uk.tzf ]; then
   mkdir -p dist/device/open-cgs2/voice-model
   cp dist/voice/en-ru-uk.tzf dist/voice/silero_vad.onnx dist/device/open-cgs2/voice-model/
 fi
+# What it answers aloud with, if scripts/voice-speech.sh has built it.
+if [ -x dist/speech/say ]; then cp -r dist/speech dist/device/open-cgs2/speech; fi
 echo "$OPEN_CGS2_VERSION" > dist/device/open-cgs2/VERSION
 # The release the device updates itself from (update.sh), "OWNER/REPO TAG", when CI builds one.
 if [ -n "${UPDATE_FROM:-}" ]; then echo "$UPDATE_FROM" > dist/device/open-cgs2/UPDATE_FROM; fi

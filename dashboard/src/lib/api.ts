@@ -69,7 +69,7 @@ export interface Calls {
   restart_screen: object;
   restart_sensors: object;
   update_check: object;
-  test_sound: { kind: "alarm" | "alert"; ringtone?: string };
+  test_sound: { kind: "alarm" | "alert" | "voice"; ringtone?: string };
   stop_sound: object;
   fireworks: { on: boolean };
   message: { text: string; seconds: number };

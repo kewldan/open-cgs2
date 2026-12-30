@@ -30,6 +30,10 @@ export function SoundPage() {
           <Group title="Громкость" i={1}>
             <Volume id="alarm" title="Будильник" value={sound.alarm} onChange={(alarm) => set({ alarm })} />
             <Volume id="alert" title="Тревога" value={sound.alert} onChange={(alert) => set({ alert })} />
+            <Volume id="voice" title="Голос" value={sound.voice} onChange={(voice) => set({ voice })} />
+            {sound.voice > 0 && (
+              <Volume title="Голос в тихие часы" value={sound.voice_night} onChange={(v) => set({ voice_night: v })} />
+            )}
           </Group>
           <Group title="Как звонит будильник" i={2}>
             <Row title="«Позже» откладывает">
@@ -79,12 +83,12 @@ export function SoundPage() {
             </Row>
             <div className="pt-5">
               <p>Тихие часы</p>
-              <p className="mt-0.5 mb-5 text-[13.5px] text-muted">В это время тревога молчит.</p>
+              <p className="mt-0.5 mb-5 text-[13.5px] text-muted">В это время тревога молчит, а голос тише.</p>
               <Dial
                 label="Тихие часы"
                 value={air.quiet}
                 now={wall.hour * 60 + wall.minute}
-                disabled={!air.on}
+                disabled={!air.on && !sound.voice}
                 onChange={(quiet) => setAir({ quiet })}
               />
             </div>
@@ -101,34 +105,37 @@ function Volume({
   value,
   onChange,
 }: {
-  id: "alarm" | "alert";
+  /** What "Проверить" plays; without it there is no button. */
+  id?: "alarm" | "alert" | "voice";
   title: string;
   value: number;
   onChange: (v: number) => void;
 }) {
-  const playing = useStore((s) => s.sound === id);
+  const playing = useStore((s) => id !== undefined && s.sound === id);
   const online = useOnline();
   return (
     <div className="py-4">
       <div className="mb-1 flex items-center gap-3">
         <span className="flex-1">{title}</span>
         <span className="num text-[26px] tabular">{value} %</span>
-        <Button
-          size="s"
-          aria-disabled={!online || undefined}
-          onClick={() => void toggleSound(id, { kind: id })}
-          className="min-w-32"
-        >
-          {playing ? (
-            <>
-              <Square className="size-3.5" /> Стоп
-            </>
-          ) : (
-            <>
-              <Volume2 className="size-4" /> Проверить
-            </>
-          )}
-        </Button>
+        {id && (
+          <Button
+            size="s"
+            aria-disabled={!online || undefined}
+            onClick={() => void toggleSound(id, { kind: id })}
+            className="min-w-32"
+          >
+            {playing ? (
+              <>
+                <Square className="size-3.5" /> Стоп
+              </>
+            ) : (
+              <>
+                <Volume2 className="size-4" /> Проверить
+              </>
+            )}
+          </Button>
+        )}
       </div>
       <Slider
         label={`Громкость: ${title.toLowerCase()}`}
